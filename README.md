@@ -16,6 +16,7 @@ A product of BreysonLabs · <https://breysonlabs.in>
   `Ctrl+Shift+C`, or nothing (paused).
 
 The full feature list with status is in [features.md](features.md).
+The design rules, tokens and website alignment are in [design/](design/README.md).
 
 ## Install Rust (user-level, no admin)
 
