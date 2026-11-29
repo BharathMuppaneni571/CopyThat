@@ -1,0 +1,36 @@
+name: Build and publish Windows release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows x64 portable executable
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release executable
+        run: cargo build --locked --release
+
+      - name: Package portable executable
+        shell: pwsh
+        run: Copy-Item target/release/copythat.exe copythat-windows-x64.exe
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: CopyThat ${{ github.ref_name }}
+          generate_release_notes: true
+          overwrite_files: true
+          files: copythat-windows-x64.exe

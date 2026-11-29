@@ -1,0 +1,12 @@
+# Build output (all Cargo target folders, including the icon tool's)
+/target/
+/tools/icon-gen/target/
+**/*.pdb
+/dist/*.exe
+
+# Editor / OS clutter
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini

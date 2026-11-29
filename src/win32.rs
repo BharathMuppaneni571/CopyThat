@@ -1,0 +1,517 @@
+//! All direct Win32 calls live here, so `unsafe` stays in one file.
+//!
+//! Every function here works for a normal user. Nothing touches HKLM,
+//! services or system folders. The only registry access is the per-user
+//! `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` key.
+
+#![allow(unsafe_code)]
+
+use std::ffi::c_void;
+
+use windows::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GetLastError, HANDLE, HWND, POINT,
+    RECT,
+};
+use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+};
+use windows::Win32::System::DataExchange::{
+    GetClipboardSequenceNumber, IsClipboardFormatAvailable, RegisterClipboardFormatW,
+};
+use windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
+    RegSetKeyValueW,
+};
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Shell::{
+    NIF_INFO, NIIF_NONE, NIIF_RESPECT_QUIET_TIME, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+    ShellExecuteW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, GetForegroundWindow, GetWindowRect, IDYES, IsIconic, IsWindow, IsWindowVisible,
+    MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW,
+    SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
+    SetWindowPos, ShowWindow,
+};
+use windows::core::{PCWSTR, w};
+
+/// A window handle that can be sent between threads. Stored as an integer
+/// so callers outside this module never see raw Win32 types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowHandle(isize);
+
+impl WindowHandle {
+    pub fn from_raw(raw: isize) -> Option<Self> {
+        (raw != 0).then_some(Self(raw))
+    }
+
+    fn hwnd(self) -> HWND {
+        HWND(self.0 as *mut c_void)
+    }
+}
+
+// ---------------------------------------------------------------- clipboard
+
+/// Clipboard sequence number; changes every time the clipboard changes.
+/// Returns 0 if the process has no access to the window station.
+pub fn clipboard_sequence_number() -> u32 {
+    // SAFETY: no arguments, no pointers; just reads a counter.
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+/// True if the current clipboard content carries the
+/// "ExcludeClipboardContentFromMonitorProcessing" format, which password
+/// managers and other apps set to ask monitors not to record it.
+pub fn clipboard_is_marked_sensitive() -> bool {
+    // SAFETY: w! yields a valid, NUL-terminated, 'static UTF-16 string.
+    // Registering an existing name just returns its id (0 on failure).
+    let format =
+        unsafe { RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")) };
+    if format == 0 {
+        return false;
+    }
+    // SAFETY: plain integer argument; does not require opening the clipboard.
+    unsafe { IsClipboardFormatAvailable(format) }.is_ok()
+}
+
+// ------------------------------------------------------------------ windows
+
+/// The window that currently has keyboard focus (the user's app before the
+/// popup opens).
+pub fn foreground_window() -> Option<WindowHandle> {
+    // SAFETY: no arguments; returns a handle value or null.
+    let hwnd = unsafe { GetForegroundWindow() };
+    WindowHandle::from_raw(hwnd.0 as isize)
+}
+
+/// Ask Windows to make `window` the foreground window. Allowed right after
+/// our hotkey fired or our tray icon was clicked (we received the last input).
+pub fn bring_to_front(window: WindowHandle) -> bool {
+    // SAFETY: SetForegroundWindow accepts any handle value; failure is benign.
+    unsafe { SetForegroundWindow(window.hwnd()) }.as_bool()
+}
+
+/// Is the window currently shown (WS_VISIBLE)?
+pub fn is_window_visible(window: WindowHandle) -> bool {
+    // SAFETY: IsWindowVisible accepts any handle value and only reads state.
+    unsafe { IsWindowVisible(window.hwnd()) }.as_bool()
+}
+
+/// Try to give focus back to `target`. Returns true only if `target` is the
+/// foreground window afterwards.
+pub fn restore_foreground(target: WindowHandle) -> bool {
+    let hwnd = target.hwnd();
+    // SAFETY: IsWindow accepts any value and just validates it.
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return false;
+    }
+    // SAFETY: hwnd was just validated; IsIconic/ShowWindow only read/alter
+    // window state and accept stale handles safely.
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+    }
+    // SAFETY: hwnd validated above. Windows may refuse (foreground lock);
+    // we check the outcome below instead of trusting the return value.
+    let _ = unsafe { SetForegroundWindow(hwnd) };
+    // SAFETY: no arguments.
+    let now = unsafe { GetForegroundWindow() };
+    now == hwnd
+}
+
+/// Center `window` on the work area of the monitor under the mouse cursor.
+/// Works in physical pixels, so mixed-DPI setups are handled by Windows.
+pub fn center_on_cursor_monitor(window: WindowHandle) -> bool {
+    let hwnd = window.hwnd();
+    let mut cursor = POINT::default();
+    // SAFETY: `cursor` is a valid, writable POINT.
+    if unsafe { GetCursorPos(&mut cursor) }.is_err() {
+        return false;
+    }
+    // SAFETY: by-value POINT; with DEFAULTTONEAREST it always returns a monitor.
+    let monitor = unsafe { MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST) };
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` is writable and cbSize is set as the API requires.
+    if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+        return false;
+    }
+    let mut rect = RECT::default();
+    // SAFETY: `rect` is writable; hwnd is our own window.
+    if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() {
+        return false;
+    }
+    let work = info.rcWork;
+    let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+    let x = work.left + ((work.right - work.left) - w).max(0) / 2;
+    let y = work.top + ((work.bottom - work.top) - h).max(0) / 2;
+    // SAFETY: our own window; moves only (no size, z-order or activation change).
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    }
+    .is_ok()
+}
+
+/// Open a URL in the default browser, or a folder in Explorer, via the
+/// shell's "open" verb (F9.2, F13.2). Returns an error text on failure.
+pub fn shell_open(target: &str) -> Result<(), String> {
+    let wide: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `wide` is NUL-terminated and outlives the call; the verb is a
+    // static string; no parent window, parameters or directory are passed.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(wide.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecuteW returns a value > 32 on success.
+    let code = result.0 as isize;
+    if code > 32 {
+        Ok(())
+    } else {
+        Err(format!("ShellExecuteW failed with code {code}"))
+    }
+}
+
+/// Windows 11: rounded corners and a coloured 1 px border on our borderless
+/// popup. On older Windows the calls fail harmlessly (square corners).
+pub fn style_popup_window(window: WindowHandle, border_rgb: [u8; 3]) {
+    let hwnd = window.hwnd();
+    let corner = DWMWCP_ROUND;
+    // COLORREF is 0x00BBGGRR.
+    let color: u32 =
+        border_rgb[0] as u32 | (border_rgb[1] as u32) << 8 | (border_rgb[2] as u32) << 16;
+    // SAFETY: our own window; each pointer refers to a local value of exactly
+    // the size passed, which outlives the call.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corner as *const _ as *const c_void,
+            std::mem::size_of_val(&corner) as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &color as *const u32 as *const c_void,
+            4,
+        );
+    }
+}
+
+/// Show a Windows notification (a toast on Windows 10/11) from an existing
+/// tray icon. tray-icon gives each icon its own hidden window but keeps the
+/// icon id private, so ids 1..=16 are tried on that window until the shell
+/// accepts one (a wrong id is simply rejected). Returns false if none was
+/// accepted (for example, notifications turned off).
+pub fn tray_notify(tray_window: isize, title: &str, text: &str) -> bool {
+    (1..=16).any(|id| tray_notify_id(tray_window, id, title, text))
+}
+
+fn tray_notify_id(tray_window: isize, icon_id: u32, title: &str, text: &str) -> bool {
+    fn fill<const N: usize>(dst: &mut [u16; N], s: &str) {
+        for (d, c) in dst.iter_mut().zip(s.encode_utf16().take(N - 1)) {
+            *d = c;
+        }
+    }
+    let mut nid = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: HWND(tray_window as *mut c_void),
+        uID: icon_id,
+        uFlags: NIF_INFO,
+        // No extra icon (Windows shows the app's); stay quiet during
+        // Focus / Do Not Disturb.
+        dwInfoFlags: NIIF_NONE | NIIF_RESPECT_QUIET_TIME,
+        ..Default::default()
+    };
+    fill(&mut nid.szInfoTitle, title);
+    fill(&mut nid.szInfo, text);
+    // SAFETY: `nid` is fully initialised with the correct cbSize; NIM_MODIFY
+    // only changes the info (balloon) fields of an icon we created.
+    unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) }.as_bool()
+}
+
+/// Modal error message (used before the UI exists, e.g. no data folder).
+pub fn error_box(title: &str, text: &str) {
+    let title: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let text: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: both buffers are NUL-terminated and outlive the call; no owner
+    // window. The box runs its own message loop.
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(text.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND,
+        );
+    }
+}
+
+/// Modal Yes/No question box. Returns true for Yes.
+pub fn confirm(title: &str, text: &str) -> bool {
+    let title: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let text: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: both buffers are NUL-terminated and outlive the call; no owner
+    // window (None) is allowed. The box runs its own message loop.
+    let answer = unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(text.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND,
+        )
+    };
+    answer == IDYES
+}
+
+// --------------------------------------------------------- single instance
+
+/// Holds the named mutex for the lifetime of the process. The OS releases it
+/// when the process exits.
+pub struct InstanceGuard {
+    _handle: HANDLE,
+}
+
+/// Create the per-session mutex `Local\CopyThat.SingleInstance`.
+/// Returns `None` if another instance already owns it.
+pub fn acquire_single_instance() -> Option<InstanceGuard> {
+    // SAFETY: null security attributes = default; w! gives a static string.
+    // "Local\" keeps the mutex in this user's session (no admin needed).
+    let handle = unsafe { CreateMutexW(None, true, w!("Local\\CopyThat.SingleInstance")) };
+    // SAFETY: reads this thread's last-error value, set by CreateMutexW.
+    let last = unsafe { GetLastError() };
+    match handle {
+        Ok(h) if last != ERROR_ALREADY_EXISTS => Some(InstanceGuard { _handle: h }),
+        Ok(_) => None,
+        // If the mutex cannot be created at all, do not block startup.
+        Err(e) => {
+            tracing::warn!("single-instance mutex failed: {e}; continuing");
+            Some(InstanceGuard {
+                _handle: HANDLE::default(),
+            })
+        }
+    }
+}
+
+// ---------------------------------------------------------- language
+
+/// The user's Windows display languages, most preferred first, as BCP-47
+/// tags ("es-MX", "zh-Hans-CN"). Empty if Windows does not say.
+pub fn preferred_ui_languages() -> Vec<String> {
+    let mut count = 0u32;
+    let mut len = 0u32;
+    // SAFETY: first call with no buffer only reports the needed length.
+    if unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, None, &mut len) }
+        .is_err()
+        || len == 0
+    {
+        return Vec::new();
+    }
+    let mut buf = vec![0u16; len as usize];
+    // SAFETY: `buf` is writable and holds exactly `len` UTF-16 units.
+    let ok = unsafe {
+        GetUserPreferredUILanguages(
+            MUI_LANGUAGE_NAME,
+            &mut count,
+            Some(windows::core::PWSTR(buf.as_mut_ptr())),
+            &mut len,
+        )
+    }
+    .is_ok();
+    if !ok {
+        return Vec::new();
+    }
+    // A double-NUL-terminated list of NUL-separated names.
+    buf.split(|&c| c == 0)
+        .filter(|s| !s.is_empty())
+        .map(String::from_utf16_lossy)
+        .collect()
+}
+
+// ---------------------------------------------------------- taskbar theme
+
+/// Is the Windows taskbar (the "system" colour mode) light? Reads
+/// HKCU\...\Themes\Personalize\SystemUsesLightTheme. Defaults to dark (the
+/// Windows 11 default) if the value is missing.
+pub fn taskbar_is_light() -> bool {
+    let mut value = 0u32;
+    let mut size = 4u32;
+    // SAFETY: HKCU only; static strings; `value` is a writable DWORD and
+    // `size` matches it.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut value as *mut u32 as *mut c_void),
+            Some(&mut size),
+        )
+    };
+    rc == ERROR_SUCCESS && value != 0
+}
+
+/// Do Windows apps use light mode? Reads
+/// HKCU\...\Themes\Personalize\AppsUseLightTheme (Settings ->
+/// Personalization -> Colors -> "Choose your app mode"). Defaults to light
+/// (the Windows default for apps) if the value is missing.
+pub fn apps_use_light_theme() -> bool {
+    let mut value = 1u32;
+    let mut size = 4u32;
+    // SAFETY: HKCU only; static strings; `value` is a writable DWORD and
+    // `size` matches it.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut value as *mut u32 as *mut c_void),
+            Some(&mut size),
+        )
+    };
+    rc != ERROR_SUCCESS || value != 0
+}
+
+// ---------------------------------------------------------- start with Windows
+
+const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const RUN_VALUE: PCWSTR = w!("CopyThat");
+
+/// Command-line flag added to the Run entry, so a start at sign-in can stay
+/// silent (no "CopyThat is running" notification).
+pub const AUTOSTART_ARG: &str = "--autostart";
+
+/// The Run value for `exe_path`: `"C:\path\copythat.exe" --autostart`.
+pub fn run_command(exe_path: &str) -> String {
+    format!("\"{exe_path}\" {AUTOSTART_ARG}")
+}
+
+/// Is a `CopyThat` value present under HKCU\...\Run?
+pub fn start_with_windows_enabled() -> std::io::Result<bool> {
+    Ok(start_with_windows_command()?.is_some())
+}
+
+/// The current `CopyThat` Run value, if any.
+pub fn start_with_windows_command() -> std::io::Result<Option<String>> {
+    let mut size = 0u32;
+    // SAFETY: HKCU is predefined; the strings are static; first call asks only
+    // for the data size (null data pointer), which RegGetValueW allows.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            RUN_VALUE,
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            Some(&mut size),
+        )
+    };
+    if rc == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
+    }
+    if rc != ERROR_SUCCESS {
+        return Err(std::io::Error::from_raw_os_error(rc.0 as i32));
+    }
+    let mut buf = vec![0u16; (size as usize).div_ceil(2) + 1];
+    let mut bytes = (buf.len() * 2) as u32;
+    // SAFETY: `buf` is writable and `bytes` is its size in bytes.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            RUN_VALUE,
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut c_void),
+            Some(&mut bytes),
+        )
+    };
+    if rc != ERROR_SUCCESS {
+        return Err(std::io::Error::from_raw_os_error(rc.0 as i32));
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Ok(Some(String::from_utf16_lossy(&buf[..len])))
+}
+
+/// Add or remove the HKCU Run value that starts `exe_path` at logon.
+pub fn set_start_with_windows(enable: bool, exe_path: &str) -> std::io::Result<()> {
+    let rc = if enable {
+        let wide: Vec<u16> = run_command(exe_path)
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let bytes = (wide.len() * 2) as u32; // includes the NUL terminator
+        // SAFETY: HKCU only. `wide` outlives the call and is NUL-terminated,
+        // and `bytes` matches its length in bytes including the terminator.
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                RUN_KEY,
+                RUN_VALUE,
+                REG_SZ.0,
+                Some(wide.as_ptr() as *const c_void),
+                bytes,
+            )
+        }
+    } else {
+        // SAFETY: HKCU only; static strings.
+        let rc = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE) };
+        if rc == ERROR_FILE_NOT_FOUND {
+            ERROR_SUCCESS
+        } else {
+            rc
+        }
+    };
+    if rc == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(std::io::Error::from_raw_os_error(rc.0 as i32))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn null_handle_is_rejected() {
+        assert!(WindowHandle::from_raw(0).is_none());
+        assert!(WindowHandle::from_raw(42).is_some());
+    }
+
+    #[test]
+    fn sensitive_check_does_not_panic() {
+        // The result depends on the live clipboard; we only check it runs.
+        let _ = clipboard_is_marked_sensitive();
+        let _ = clipboard_sequence_number();
+    }
+
+    #[test]
+    fn run_key_query_works_without_admin() {
+        // Reading HKCU must succeed for a normal user.
+        assert!(start_with_windows_enabled().is_ok());
+    }
+}

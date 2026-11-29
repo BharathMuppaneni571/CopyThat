@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Clipboard history and search icon</title>
+  <!-- Background -->
+  <rect width="1024" height="1024" fill="#F1F5F9"/>
+
+  <!-- Clipboard body -->
+  <rect x="202" y="160" width="604" height="740" rx="60" ry="60" fill="#0F2D4E"/>
+
+  <!-- Clipboard clip: white gap, then navy clip, then hole -->
+  <g stroke="#F1F5F9" stroke-width="28" stroke-linejoin="round" fill="#F1F5F9">
+    <rect x="368" y="150" width="272" height="82" rx="18" ry="18"/>
+    <circle cx="504" cy="150" r="68"/>
+  </g>
+  <g fill="#0F2D4E">
+    <rect x="368" y="150" width="272" height="82" rx="18" ry="18"/>
+    <circle cx="504" cy="150" r="68"/>
+  </g>
+  <circle cx="504" cy="141" r="22" fill="#F1F5F9"/>
+
+  <!-- Teal circular arrow: white gap, then teal arc -->
+  <path d="M417.5,671.5 A175,175 0 1 1 360.4,347.6" fill="none" stroke="#F1F5F9" stroke-width="108"/>
+  <path d="M368,304 L399,355 L352,392 Z" fill="#F1F5F9" stroke="#F1F5F9" stroke-width="28" stroke-linejoin="round"/>
+  <path d="M417.5,671.5 A175,175 0 1 1 360.4,347.6" fill="none" stroke="#1FAFA0" stroke-width="52"/>
+  <path d="M368,304 L399,355 L352,392 Z" fill="#1FAFA0"/>
+
+  <!-- Clock hands -->
+  <polyline points="316,452 316,530 386,568" fill="none" stroke="#F1F5F9" stroke-width="30" stroke-linejoin="miter" stroke-linecap="butt"/>
+
+  <!-- Magnifying glass: white gap, handle, lens -->
+  <line x1="777" y1="779" x2="900" y2="900" stroke="#F1F5F9" stroke-width="120" stroke-linecap="butt"/>
+  <circle cx="646" cy="648" r="215" fill="#F1F5F9"/>
+  <line x1="777" y1="779" x2="900" y2="900" stroke="#0F2D4E" stroke-width="64" stroke-linecap="round"/>
+  <circle cx="646" cy="648" r="185" fill="#0F2D4E"/>
+  <circle cx="646" cy="648" r="116" fill="#F1F5F9"/>
+
+  <!-- Sparkle -->
+  <path d="M905,878 Q908,897 927,900 Q908,903 905,922 Q902,903 883,900 Q902,897 905,878 Z" fill="#5B7089"/>
+</svg>
