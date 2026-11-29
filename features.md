@@ -1,0 +1,242 @@
+# ClipSnip feature list (v0.2.0)
+
+This file is the plan and the status board. Every feature from the v0.2.0 spec
+is listed with: ID, description, default behavior, settings it depends on,
+status, and the file(s) that implement it.
+
+Status values: **planned** · **in progress** · **done** · **deferred**.
+
+## Audit of the existing tree (before any v0.2.0 code)
+
+The folder already contains ClipSnip v0.1.0 (text-only). Audit result:
+
+| Area | Exists? | Evidence |
+|---|---|---|
+| Text polling, dedupe, own-write skip, sensitive skip | yes | `clipboard.rs::watch_loop`, `clipboard.rs::decide`, `WatcherShared::take_if_own_write`, `win32.rs::clipboard_is_marked_sensitive`, `store.rs::Store::add_text` |
+| Storage v1 (atomic save, debounce, quarantine) | yes, needs v2 | `store.rs::Store::save_now`, `Store::maybe_save`, `Store::load` (quarantine name is `history.corrupt.json`, v2 wants a timestamp) |
+| Eviction by count, pinned exempt | yes, needs 0 = unlimited + storage limit | `store.rs::Store::evict` |
+| Pin / unpin | yes | `store.rs::Store::toggle_pin`, `app.rs::toggle_pin_selected` |
+| Popup, search, keys, tooltip, focus-loss close, centering | yes, needs header buttons, image rows, pinned-delete confirm | `app.rs::handle_keys`, `app.rs::draw_list`, `app.rs::ui`, `win32.rs::center_on_cursor_monitor`, `store.rs::filter_indices` |
+| Auto-paste | yes | `paste.rs::restore_focus`, `paste.rs::send_ctrl_v_later`, `app.rs::choose_selected` |
+| Tray | yes, needs new menu | `tray.rs::Tray::new` |
+| Single instance | yes | `win32.rs::acquire_single_instance` |
+| Start with Windows (HKCU Run) | yes | `win32.rs::set_start_with_windows`, `win32.rs::start_with_windows_enabled` |
+| Popup hotkey + change handling | yes, needs second hotkey | `hotkey.rs::Hotkeys::set`, `hotkey.rs::parse` |
+| Logging, daily rotation, 7 files | yes | `main.rs::init_logging` |
+| Images, capture modes, manual entry, About, storage limit, icon asset | no | — |
+
+Existing features are kept and extended, not rebuilt.
+
+## Features
+
+### F1. Text clipboard history
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F1.1 | Background thread polls about every 500 ms (reads only when the clipboard sequence number changes) and sends entries to the UI thread over a channel | on | `capture_mode` | done (v0.1: `clipboard.rs::watch_loop`) | clipboard.rs |
+| F1.2 | Record non-empty text exactly, no trimming | on | — | done (`store.rs::Store::add_text`) | store.rs |
+| F1.3 | Skip if identical to the newest entry | on | — | done (`Store::add_text`) | store.rs |
+| F1.4 | Identical entry elsewhere moves to the top (and gets a new `updated_at`) | on | — | done (`Store::add`, text and image) | store.rs |
+| F1.5 | Ignore our own clipboard writes ("last written by us") | on | — | done (`clipboard.rs::WatcherShared::take_if_own_write`: sequence number or text; test `own_write_is_consumed_once`) | clipboard.rs |
+| F1.6 | Skip content marked `ExcludeClipboardContentFromMonitorProcessing` (RegisterClipboardFormatW + IsClipboardFormatAvailable) | on | — | done (`win32.rs::clipboard_is_marked_sensitive`), applies to images too | win32.rs, clipboard.rs |
+
+### F2. Image clipboard support
+Default: **off**. Images can be screenshots of private content and use much
+more disk than text, so capturing them is opt-in.
+
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F2.1 | Capture bitmap images when there is no text on the clipboard | off | `capture_images` | done (`clipboard.rs::capture_image`; text wins when both are present) | clipboard.rs |
+| F2.2 | Store as PNG at `%APPDATA%\ClipSnip\images\<hash>.png`; history.json keeps only hash and metadata | — | — | done (`images.rs::store_image`, `store.rs::Store::add_image`; test `image_entries_survive_save_and_reload`) | images.rs, store.rs |
+| F2.3 | Dedupe by BLAKE3 hash of the PNG bytes | — | — | done (`images.rs::hash_hex`; tests `same_bytes_give_same_hash`, `same_image_twice_is_one_entry_and_one_file`) | images.rs, store.rs |
+| F2.4 | Thumbnail about 64 px high plus dimensions in the popup. A small thumbnail PNG is cached in `images\thumbs\<hash>.png` so the popup never decodes full-size images | — | — | done (`images.rs::make_thumbnail`, `load_thumbnail`; `popup_ui.rs::PopupUi::thumb`) | images.rs, popup_ui.rs |
+| F2.5 | Choosing an image puts it back on the clipboard as an image | — | — | done (`app.rs::choose`, `clipboard.rs::write_image`) | clipboard.rs, app.rs |
+| F2.6 | Per-image size limit (PNG bytes); larger images are skipped and the skip is logged | 10 MB | `max_image_mb` | done (`images.rs::store_image`; tests `oversize_images_are_skipped`, `oversize_image_is_skipped_and_nothing_recorded`) | images.rs |
+| F2.7 | Evicting or deleting an entry deletes its PNG (and thumbnail) | — | — | done (`Store::evict`, `Store::remove`, `Store::clear_unpinned` call `images::delete_files`; tests `deleting_an_entry_deletes_its_png`, `evicting_and_clearing_delete_pngs_but_pinned_survive`) | store.rs, images.rs |
+| F2.8 | Startup cleanup of PNG files no entry refers to (for example after a crash) | — | — | done (`images.rs::cleanup_orphans`, called in `main.rs`; skipped if history was corrupt; test `orphans_are_cleaned_but_other_files_kept`) | images.rs, main.rs |
+
+### F3. Capture modes
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F3.1 | `always`: every copy is recorded | **always** | `capture_mode` | done (`clipboard.rs::decide`, `watch_loop`) | clipboard.rs |
+| F3.2 | `hotkey_only`: nothing recorded automatically; the capture hotkey saves the current clipboard. The capture hotkey is registered **only in this mode**, so `Ctrl+Shift+C` (used by terminals and browser dev tools) is not taken away from other apps the rest of the time | — | `capture_mode`, `capture_hotkey` | done (`clipboard.rs::WatcherCmd::CaptureNow`, `app.rs::sync_capture_hotkey`; test `decisions_hotkey_only_and_paused`) | clipboard.rs, hotkey.rs, app.rs |
+| F3.3 | `paused`: nothing recorded until resumed. The pause toggle returns to the last non-paused mode (`resume_capture_mode`) | — | `capture_mode`, `resume_capture_mode` | done (`settings.rs::Settings::toggle_pause`, `app.rs::toggle_pause`) | clipboard.rs, app.rs |
+| F3.4 | Mode choice and pause toggle visible in the tray (radio-style submenu plus Pause/Resume item) and the settings panel | — | — | done (`tray.rs::Tray::set_mode`, `settings.rs::SettingsPanel::show`) | tray.rs, settings.rs |
+
+### F4. Limits
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F4.1 | `max_entries`: 20–1000, or 0 = unlimited | 200 | `max_entries` | done (`settings.rs::clamp_max_entries`, `store.rs::Store::evict`) | settings.rs, store.rs |
+| F4.2 | Warning in settings when unlimited is chosen | — | `max_entries` | done (`settings.rs::SettingsPanel::show`, also warns when both limits are off) | settings.rs |
+| F4.3 | `max_storage_mb` (0 = unlimited): evict oldest unpinned entries while text bytes + image file bytes exceed it | 500 | `max_storage_mb` | done (`Store::evict`, `Store::total_bytes`; test `unlimited_entries_still_respect_max_storage`) | store.rs |
+| F4.4 | Pinned entries are exempt from both limits | — | — | done (`Store::evict`) | store.rs |
+
+### F5. Manual entry
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F5.1 | "Add entry" button in the popup opens a multi-line box (Ctrl+Enter saves, Esc cancels) | — | — | done (`popup_ui.rs::editor_view`, `save_editor`) | popup_ui.rs, app.rs |
+| F5.2 | Saved as a normal text entry with `"manual": true`, `"source": "manual"`, through the same dedupe rules. If the text already exists, that entry moves to the top and is marked manual | — | — | done (`Store::add_text` with `Source::Manual`; test `manual_entry_goes_through_dedupe`) | store.rs |
+| F5.3 | Tray "Add entry" opens the same box | — | — | done (`TrayCommand::AddEntry` -> `app.rs::show_popup(View::AddEntry)`) | tray.rs, app.rs |
+
+### F6. Pinned entries
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F6.1 | Ctrl+P pins or unpins the selected entry | — | — | done (`app.rs::handle_keys`, `Store::toggle_pin`) | popup_ui.rs, store.rs |
+| F6.2 | Pinned shown first with a 📌 marker | — | — | done (`store.rs::filter_indices`, `app.rs::draw_list`) | store.rs, popup_ui.rs |
+| F6.3 | Exempt from eviction | — | — | done (see F4.4) | store.rs |
+
+### F7. Popup window
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F7.1 | Opens on hotkey, centered on the cursor's monitor, always on top, closes on focus loss; app start shows no popup | Ctrl+Shift+V | `hotkey` | done (`app.rs::show_popup`, `enforce_hidden`, `win32.rs::center_on_cursor_monitor`) | app.rs, win32.rs |
+| F7.2 | Search box focused on open, case-insensitive substring, empty = all | — | — | done (`store.rs::filter_indices`, `popup_ui.rs::header`) | popup_ui.rs, store.rs |
+| F7.3 | List: pinned first then newest; 120-char preview with ↵, or a thumbnail plus dimensions; relative time | — | — | done (`popup_ui.rs::list`, `row_title`) | popup_ui.rs |
+| F7.4 | Keys: Up/Down, Enter, Esc, Ctrl+P, Delete | — | — | done (`popup_ui.rs::handle_keys`) | popup_ui.rs |
+| F7.5 | Delete on a pinned entry asks for confirmation (v0.1 refused instead) | — | — | done (`popup_ui.rs::handle_keys` `pending_delete`, confirm bar in `status_lines`) | popup_ui.rs |
+| F7.6 | Click chooses; hover tooltip with full text (about 1000 chars) | — | — | done (`popup_ui.rs::list`) | popup_ui.rs |
+| F7.7 | Header "i" button (About) and "Add entry" button | — | — | done (`popup_ui.rs::header`) | popup_ui.rs |
+
+### F8. Auto-paste
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F8.1 | Store the foreground window before the popup opens | — | — | done (`main.rs` hotkey handler calls `win32::foreground_window`) | main.rs, win32.rs |
+| F8.2 | On choose: hide, restore focus, wait about 80 ms, send Ctrl+V via enigo; copy only if focus restore fails | off | `auto_paste` | done (`paste.rs`, `app.rs::choose_selected`); also used for images | paste.rs, app.rs |
+
+### F9. About dialog and branding
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F9.1 | About dialog from the popup "i" button and the tray "About ClipSnip" | — | — | done (`about.rs::About::show`, `popup_ui.rs::header`, `TrayCommand::About`) | about.rs, popup_ui.rs, tray.rs |
+| F9.2 | Shows name, version (`CARGO_PKG_VERSION`), the text exactly `A product of BreysonLabs`, and a link `https://breysonlabs.in` opened with ShellExecuteW | — | — | done (`about.rs` constants, `win32.rs::shell_open`; test `branding_text_is_exact`) | about.rs, win32.rs |
+| F9.3 | Tray and window icon from the user-supplied logo `Icon.svg` (copied to `assets/icon-source.svg`). `tools/icon-gen` renders it with a **transparent background** (every `#F1F5F9` background/gap area becomes see-through, by difference matting) to `assets/icon.png` (256), `assets/icon-512.png`, `assets/tray.png` (32). Embedded at compile time; the tray shows a greyed copy while paused. The tray, window, header and About use outlined variants (`assets/icon-outlined.png`, `assets/tray.png`) with a thin `#F1F5F9` outline, because the plain navy art was nearly invisible on the dark taskbar and popup (checked by screenshot). The popup header also shows the logo. The exe file icon is embedded by build.rs (F14.7) | — | — | done (`icon.rs::decode`, `icon.rs::greyed`, `tray.rs::make_icon`, `main.rs::window_icon`; tests `embedded_icons_decode_with_transparency`, `greyed_keeps_shape`). About-dialog logo: planned with F9.1 | assets/, tools/icon-gen, icon.rs, tray.rs, main.rs |
+
+### F10. Tray and lifecycle
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F10.1 | Tray menu: Open ClipSnip, Capture mode (Always / Hotkey only / Paused), Pause/Resume, Add entry, Clear unpinned history, Open data folder, Open logs folder, Settings, About ClipSnip, Quit | — | — | done (`tray.rs::Tray::new`) | tray.rs |
+| F10.2 | Start shows no popup | — | — | done (`app.rs::enforce_hidden`) | app.rs, main.rs |
+| F10.3 | Single instance, `Local\` mutex, second launch exits quietly | — | — | done (`win32.rs::acquire_single_instance`) | win32.rs, main.rs |
+| F10.4 | Start with Windows (HKCU Run only), shown as a switch on Settings → General. The Run value is `"<exe>" --autostart`; a sign-in start shows no notification. At startup the entry is repaired if its exe no longer exists or it lacks the flag | off | registry value, not history.json (the registry is the source of truth) | done (`win32.rs::set_start_with_windows`, `run_command`, `start_with_windows_command`; `main.rs::repair_autostart_entry`) | win32.rs, settings.rs, main.rs |
+
+### F11. Hotkeys and settings
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F11.1 | Popup hotkey | Ctrl+Shift+V | `hotkey` | done (`hotkey.rs::Hotkeys::set`) | hotkey.rs |
+| F11.2 | Capture hotkey (active in hotkey_only mode) | Ctrl+Shift+C | `capture_hotkey` | done (`hotkey.rs::Slot::Capture`, `Hotkeys::set`, `hotkey::validate`) | hotkey.rs |
+| F11.3 | Changing a hotkey unregisters the old one first and shows an error if another app holds it; the two hotkeys may not be equal | — | — | done (`hotkey.rs::Hotkeys::set` restores the old hotkey on failure; `app.rs::apply_hotkey`; test `validate_rejects_duplicate_of_other_hotkey`) | hotkey.rs, settings.rs |
+| F11.4 | Settings panel: hotkeys, capture mode, pause, auto_paste, max_entries, max_storage_mb, image capture, image size limit, clear history, open data folder, start with Windows | — | all | done (`settings.rs::SettingsPanel::show`, `app.rs::apply_settings_action`) | settings.rs |
+| F11.5 | Every setting is stored under `"settings"` in history.json and survives restarts | — | all | done (`settings.rs::Settings`; test `all_settings_survive_a_restart`) | settings.rs, store.rs |
+
+### F12. Storage
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F12.1 | Schema version 2 (`kind`, `text`, `image_file`, `image_size`, `created_at`, `updated_at`, `pinned`, `manual`, `source`). One extra field, `image_bytes`, is added to image entries for the storage limit | — | — | done (`store.rs::Entry`, `HistoryFile`) | store.rs |
+| F12.2 | Stable UUID plus `updated_at` (set on create, move-to-top, pin change, manual flag change) so a future sync can merge | — | — | done (`Store::add`, `Store::toggle_pin`) | store.rs |
+| F12.3 | Atomic writes (temp file in the same folder, then rename) | — | — | done (`Store::save_now`) | store.rs |
+| F12.4 | Corrupt file renamed to `history.corrupt-<timestamp>.json`, start empty, never crash | — | — | done (`Store::quarantine`, `corrupt_file_name`) | store.rs |
+| F12.5 | Debounced saves (about 1/s) | — | — | done (`Store::maybe_save`) | store.rs |
+| F12.6 | **Migration v1 → v2.** v0.1.0 wrote version 1 files, so this is needed. Each v1 entry becomes `kind: "text"`, `updated_at = created_at`, `manual: false`, `source: "clipboard"`. `capture_paused: true` becomes `capture_mode: "paused"`. The v1 file is kept as `history.v1.bak.json` before the first v2 save | — | — | done (`store.rs::migrate_v1`; test `v1_file_is_migrated`) | store.rs |
+
+### F14. Visual design and start feedback (user requests after v0.2.0 spec)
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F14.1 | Redesign to the supplied mockup: light theme, Segoe UI, rounded popup with navy border (DWM rounded corners on Windows 11), search box with icon, round icon buttons, two-line previews with sub-labels, teal-tinted pinned rows, image cards, hairline separators | — | — | done (`theme.rs`, `popup_ui.rs`, `win32.rs::style_popup_window`; checked by screenshot) | theme.rs, popup_ui.rs, app.rs, win32.rs |
+| F14.2 | Settings with sidebar (General, Capture, Storage, Hotkeys), segmented capture-mode control, switches, spinners with chevrons, warning banner | — | — | done (`settings.rs::SettingsPanel::show`, `theme::segmented`, `theme::toggle`, `theme::spinner`); screenshot-verified | settings.rs, theme.rs |
+| F14.3 | About as a centred card (logo, name, version, tagline, teal underlined link, Close) | — | — | done (`about.rs::About::show`); screenshot-verified | about.rs |
+| F14.4 | Tray menu ordered as in the mockup; "Pause Capture" is a native check item (Windows menus cannot show a switch) | — | — | done (`tray.rs::Tray::new`) | tray.rs |
+| F14.5 | Start notification "ClipSnip is running · Press <hotkey>…" from the tray icon; first run also explains the ^ overflow; skipped with `--autostart`; respects quiet time | on | — | done (`tray.rs::started_message`, `Tray::notify`, `win32.rs::tray_notify`; verified by screenshot) | tray.rs, win32.rs, main.rs |
+| F14.6 | Tray icon follows the Windows light/dark setting: light glyph on a dark taskbar, navy on a light one; switches live (registry poll every 2 s) | — | — | done (`icon.rs::tray_png`, `tray.rs::Tray::set_taskbar_theme`, `win32.rs::taskbar_is_light`, `main.rs::spawn_taskbar_theme_watcher`) | icon.rs, tray.rs, win32.rs, main.rs |
+| F14.7 | Exe file icon (multi-size .ico, 16-256 px) | — | — | done (`build.rs`, `assets/clipsnip.rc`; verified by extracting from the exe) | build.rs, assets/ |
+| F14.8 | Move the popup by dragging the header or footer | — | — | done (`popup_ui.rs::header`, `footer`: `ViewportCommand::StartDrag`) | popup_ui.rs |
+| F14.9 | Settings fixes: sidebar items laid out vertically (were overprinted), unique widget ids for spinners (removed the red "First use of widget ID" debug errors), frameless spinner value, aligned hotkey rows; exact header geometry (logo, search, buttons on one centre line) | — | — | done; all four settings pages and About checked by screenshot (debug build) | settings.rs, theme.rs, popup_ui.rs |
+| F14.10 | Debug-only `CLIPSNIP_DEV_OPEN` switch to open a screen at start for UI checks; compiled out of release | — | — | done (`app.rs::dev_open_page`) | app.rs |
+
+### F13. Logging and diagnostics
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F13.1 | Logs in `%APPDATA%\ClipSnip\logs\`, daily rotation, 7 kept; clipboard contents never logged | — | — | done (`main.rs::init_logging`) | main.rs |
+| F13.2 | Tray "Open data folder" and "Open logs folder" | — | — | done (`TrayCommand::OpenDataFolder`, `OpenLogsFolder` -> `app.rs::open_folder`) | tray.rs, app.rs |
+
+### Build and toolchains
+| ID | Description | Status | Files |
+|---|---|---|---|
+| B1 | Builds with x86_64-pc-windows-msvc | done (v0.2.0 `cargo build --release` succeeded, 8.2 MB exe) | Cargo.toml |
+| B2 | Builds with x86_64-pc-windows-gnu | **blocked, needs your action.** The whole crate type-checks with the GNU toolchain (`cargo +stable-x86_64-pc-windows-gnu check --all-targets`, rustc 1.100.1, clean). Linking needs `as.exe` from a full MinGW-w64, because rustup's `rust-mingw` ships `dlltool` without it and the raw-dylib `windows` crates need it. Installing WinLibs with `winget --scope user` was refused twice by this session's permission classifier, so it was not done and not worked around. Steps are in README.md, Option B | README.md |
+
+
+## Verification status
+
+**Covered by automated tests** (`cargo test`, 58 tests): store eviction with
+pinned entries, unlimited count with storage limit, dedupe and move-to-top,
+manual-entry dedupe, v1 to v2 migration, corrupt-file quarantine, atomic save
+with no temp files left, settings round-trip, search (case-insensitive, empty
+query returns all, images matched by size), PNG hashing, size limit,
+thumbnails, PNG deletion on delete/evict/clear, orphan cleanup, capture-mode
+decisions, own-write detection, hotkey parsing and duplicate check, embedded
+logo transparency, branding text, and system-font coverage of UI symbols.
+
+**Checked on this machine:** release build (MSVC); a v0.2.0 second launch
+exits quietly without touching history.json. In v0.1.0 (unchanged code
+paths): hidden start, popup centering, focus, hotkey toggle.
+
+**Needs manual testing on Windows** (README checklist): real hotkey presses
+(both hotkeys), image capture and paste into Paint, hotkey-only capture and
+its tray tooltip note, Add entry from popup and tray, unlimited warning,
+auto-paste into Notepad, About link opening the browser, tray menu
+(including the capture-mode check marks), focus-loss close, quit, v1 to v2
+migration of a real history file, and tray icon appearance on light and
+dark taskbars.
+
+## Crate choices
+
+All crates from the suggested stack are kept, at the latest versions on
+crates.io (checked with `cargo add`/`cargo search`): eframe 0.37.0, arboard
+3.7.0, global-hotkey 0.10.0, enigo 0.6.1, tray-icon 0.27.0, windows 0.62.2,
+serde 1.0.229, serde_json 1.0.154, chrono 0.4.45, uuid 1.29.3, tracing 0.1.44,
+tracing-appender 0.2.5, tracing-subscriber 0.3.23, directories 6.0.0. New:
+image 0.25.10 (PNG feature only), blake3 1.8.8. Logo tool only (separate crate in `tools/icon-gen`, not part of the app): resvg 0.50.0.
+
+No crate was replaced. Notes:
+- eframe uses the `glow` renderer (lighter than wgpu for a tray app) and
+  `system_fonts`, because the bundled fonts lack ↵, 📌, ⚙ and most non-Latin
+  scripts.
+- The website link and folders open through `ShellExecuteW` (in win32.rs),
+  not the `open` crate, so all OS calls stay in one place.
+
+## Execution note
+
+The spec describes parallel agents A–E for Phase 1. This work is done by one
+agent, in the Phase 0 → 1 → 2 order, while keeping the file ownership
+boundaries (each module only changes through its own public interface). The
+reasons: the codebase is small, every module shares one Cargo build (parallel
+builds would block on the same target folder), and the interfaces are tightly
+coupled through the Phase 0 store model. Interface changes are still recorded
+below.
+
+## Interface requests
+
+Changes to another module's public interface, as the spec requires:
+
+- **New shared module `src/icon.rs`** (owned with Agent E files): `ICON_PNG`, `TRAY_PNG`, `decode`, `greyed`. Used by tray.rs, main.rs and about.rs. Added because three owners need the same logo.
+- **store.rs API (Phase 0, consumed by A, B, C):** `add_text(text, Source)`, `add_image(&ImageRef)`, `remove(id)` (pinned allowed; UI confirms), `referenced_image_files()`, `total_bytes()`, `set_max_storage_mb`, `set_max_image_mb`, `images_dir()`.
+- **images.rs contract (Phase 0):** `ImageRef`, `is_valid_file_name`, `image_path`, `thumb_path`, `delete_files`.
+
+## Deferred
+
+- **D1. Exe file icon: done in v0.2.0** (was deferred). `build.rs` embeds `assets/clipsnip.ico` with embed-resource (rc.exe from the Windows SDK, already installed here). Verified by extracting the icon from the built exe.
+
+## Suggested for later (suggested, not built)
+
+- **Cloud sync** (Google Drive / Outlook or OneDrive): device-to-device sync of
+  history.json and images using the stable IDs and `updated_at` from F12. Not
+  built now. Note for that work: deletions would need tombstones (for example
+  a `deleted_at` field) so a delete on one device is not undone by a merge.
+  The v2 schema allows adding that field without breaking old files.
+- Snippets with placeholders such as `{date}` or `{clipboard}` that expand when
+  chosen.
+- Text transforms on selection: trim, case change, JSON pretty-print, URL
+  encode/decode.
+- Auto-expiry for sensitive-looking entries (for example anything that looks
+  like a password or token, deleted after 60 seconds).
+- Per-app exclusion list, so copies from chosen apps are never recorded.
+- Export and import of history as a JSON or CSV file.
+- Global search across pinned snippets with categories or tags.
+- Dark and light themes, and a compact mode.

@@ -1,0 +1,92 @@
+# Changelog
+
+## v0.2.0 — 2026-11-29
+
+Added
+- Image history (off by default): bitmaps are saved as PNG files in
+  `images\<blake3>.png`, deduplicated by hash, shown with a thumbnail and
+  their dimensions, and copied back as images. Per-image size limit
+  (default 10 MB). Files are deleted with their entries, and orphaned files
+  are cleaned up at startup.
+- Capture modes: Always (default), Hotkey only (save with `Ctrl+Shift+C`,
+  registered only in this mode), and Paused. Available in the tray and in
+  settings; Resume returns to the previous mode.
+- Manual entries: "+ Add entry" in the popup and "Add entry…" in the tray.
+  Marked `manual` and deduplicated like copies.
+- Storage limit `max_storage_mb` (default 500, 0 = unlimited);
+  `max_entries` accepts 0 = unlimited, with a warning in settings.
+- About dialog (popup "i" button and tray) with version, "A product of
+  BreysonLabs" and a link to https://breysonlabs.in.
+- ClipSnip logo with a transparent background for the tray, window, popup
+  header and About dialog, generated from the supplied SVG by
+  `tools/icon-gen`. Tray and in-app copies have a thin light outline so they
+  stay visible on dark backgrounds.
+- Tray: Capture mode submenu, Add entry, Open logs folder, Settings, About.
+- Settings: second hotkey, capture mode, pause, image capture and size
+  limit, storage limit, open data folder.
+- features.md: feature list with status, interface notes, and suggestions
+  for later.
+
+Changed
+- history.json schema version 2: `kind`, `updated_at`, `manual`, `source`,
+  and image fields. Version 1 files are migrated automatically and kept as
+  `history.v1.bak.json`.
+- A corrupt history file is now set aside as
+  `history.corrupt-<timestamp>.json`.
+- Deleting a pinned entry asks for confirmation (v0.1 refused).
+- Re-copying an entry keeps its `created_at` and updates `updated_at`; the
+  list shows `updated_at`.
+- Own-write detection also compares the clipboard sequence number, so
+  images written by ClipSnip are not recorded again.
+- Folders and the website open through `ShellExecuteW`.
+- New look: light, rounded popup (520×600) with a navy border, Segoe UI,
+  search box with icon, round icon buttons, two-line previews with
+  sub-labels, teal-tinted pinned rows, and image cards. Settings has a
+  sidebar (General, Capture, Storage, Hotkeys) with switches, a segmented
+  capture-mode control and spinners. About is a centred card.
+- Start notification "ClipSnip is running" (skipped at sign-in, respects
+  Focus / Do Not Disturb).
+- Start with Windows is on the General settings page; the Run entry carries
+  `--autostart` and is repaired if the exe was moved.
+- Tray menu reordered: Open, Pause Capture (check), Manual Entry…, …,
+  Settings…, About, Quit.
+- Website link is https://breysonlabs.in.
+- The exe now has the ClipSnip icon (multi-size .ico embedded by build.rs).
+- Tray icon follows the Windows light/dark setting (light glyph on a dark
+  taskbar, navy on a light one) and switches live.
+- The popup can be moved by dragging its header or footer.
+- Settings fixes: sidebar pages were drawn on top of each other; number
+  boxes had clashing widget ids (red errors in debug builds); header
+  alignment tightened.
+
+## v0.1.0 — 2026-11-28
+
+First release.
+
+- Clipboard history for text: polls about every 500 ms (only reads the
+  clipboard when its sequence number changes), stores text exactly as copied,
+  skips empty text, skips a copy identical to the newest entry, and moves an
+  existing identical entry to the top instead of duplicating it.
+- Skips clipboard content marked with
+  `ExcludeClipboardContentFromMonitorProcessing` (used by password managers).
+- Ignores ClipSnip's own clipboard writes, so re-copying an entry does not
+  create a loop.
+- Pause/Resume capture from the tray.
+- Popup on a global hotkey (default `Ctrl+Shift+V`), centered on the monitor
+  under the mouse, always on top, closes when it loses focus.
+- Search (case-insensitive substring), pinned entries listed first, one-line
+  previews with `↵` for newlines, relative times, full-text tooltips.
+- Keyboard: Up/Down, Enter, Esc, Ctrl+P (pin/unpin), Delete (unpinned only).
+- Optional auto-paste: restores focus to the previous window and sends Ctrl+V
+  after about 80 ms; copies only if focus cannot be restored.
+- Pinned entries are never evicted; oldest unpinned entries are evicted past
+  `max_entries` (20–1000, default 200).
+- Storage in `%APPDATA%\ClipSnip\history.json` with atomic writes, a debounce
+  of about 1 s, and quarantine of corrupt files to `history.corrupt.json`.
+- Tray menu: Open, Pause/Resume capture, Clear unpinned history, Open data
+  folder, Quit.
+- Settings: hotkey (with conflict reporting), auto-paste, max entries, clear
+  history, and Start with Windows (HKCU Run key only).
+- Single instance through a `Local\` named mutex.
+- Daily log files in `%APPDATA%\ClipSnip\logs\`, 7 kept. Clipboard contents
+  are never logged.
