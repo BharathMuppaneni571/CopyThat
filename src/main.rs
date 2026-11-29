@@ -117,10 +117,13 @@ fn main() {
                 _ => None,
             };
 
-            // Look: light theme, Segoe UI, rounded corners + navy border.
+            // Look: the BreysonLabs "Showcase" style in the Windows app mode
+            // (light or dark), Segoe UI, rounded corners + hairline border.
+            let light_apps = win32::apps_use_light_theme();
+            theme::set_dark(!light_apps);
             theme::apply(&ctx);
             if let Some(own) = own_window {
-                win32::style_popup_window(own, [0x0F, 0x2D, 0x4E]);
+                win32::style_popup_window(own, theme::rgb(theme::p().border_strong));
             }
 
             // Clipboard watcher thread (F1, F2, F3).
@@ -176,7 +179,7 @@ fn main() {
             let light_taskbar = win32::taskbar_is_light();
             let tray = match Tray::new(store.settings.capture_mode, light_taskbar) {
                 Ok(t) => {
-                    spawn_taskbar_theme_watcher(light_taskbar, events_tx.clone(), ctx.clone());
+                    spawn_theme_watcher(light_taskbar, light_apps, events_tx.clone(), ctx.clone());
                     let tx = events_tx.clone();
                     let ctx = ctx.clone();
                     MenuEvent::set_event_handler(Some(Arc::new(move |event| {
@@ -298,26 +301,44 @@ fn repair_autostart_entry() {
     }
 }
 
-/// Watch the Windows light/dark setting so the tray icon can switch between
-/// its light and dark variant. A registry read every 2 s is negligible.
-fn spawn_taskbar_theme_watcher(initial: bool, tx: mpsc::Sender<AppEvent>, ctx: egui::Context) {
+/// Watch the Windows light/dark settings: the taskbar mode picks the tray
+/// icon variant, the app mode restyles the popup. Two registry reads every
+/// 2 s are negligible.
+fn spawn_theme_watcher(
+    initial_taskbar: bool,
+    initial_apps: bool,
+    tx: mpsc::Sender<AppEvent>,
+    ctx: egui::Context,
+) {
     let spawn = std::thread::Builder::new()
         .name("theme-watcher".into())
         .spawn(move || {
-            let mut light = initial;
+            let (mut taskbar, mut apps) = (initial_taskbar, initial_apps);
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(2));
+                let mut changed = false;
                 let now = win32::taskbar_is_light();
-                if now != light {
-                    light = now;
-                    if tx.send(AppEvent::TaskbarTheme { light }).is_err() {
+                if now != taskbar {
+                    taskbar = now;
+                    changed = true;
+                    if tx.send(AppEvent::TaskbarTheme { light: now }).is_err() {
                         return;
                     }
+                }
+                let now = win32::apps_use_light_theme();
+                if now != apps {
+                    apps = now;
+                    changed = true;
+                    if tx.send(AppEvent::AppTheme { light: now }).is_err() {
+                        return;
+                    }
+                }
+                if changed {
                     ctx.request_repaint();
                 }
             }
         });
     if let Err(e) = spawn {
-        tracing::warn!("cannot watch the taskbar theme: {e}");
+        tracing::warn!("cannot watch the Windows theme: {e}");
     }
 }

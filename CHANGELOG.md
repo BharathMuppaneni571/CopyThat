@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Changed
+- The popup, Settings and About now follow the BreysonLabs website's
+  "Showcase" style: near-black pill buttons, a green accent for toggles,
+  the selection bar and links, soft grey surfaces, larger rounding, a pill
+  search box and segmented control, and an amber warning banner.
+- Dark mode: the popup follows the Windows app mode (light or dark) and
+  switches live when it changes. The header and About use the outlined logo
+  in dark mode.
+- Delete and "Yes, clear" confirmations use a red button.
+
 ## v0.2.0 — 2026-11-29
 
 Added

@@ -39,6 +39,11 @@ pub enum AppEvent {
     TaskbarTheme {
         light: bool,
     },
+    /// The Windows app mode switched between light and dark: restyle the
+    /// popup.
+    AppTheme {
+        light: bool,
+    },
 }
 
 /// Everything the app needs, built in `main`.
@@ -224,6 +229,18 @@ impl ClipSnipApp {
                     if let Some(t) = &self.tray {
                         t.set_taskbar_theme(light);
                     }
+                }
+                AppEvent::AppTheme { light } => {
+                    tracing::info!("app theme changed; light = {light}");
+                    crate::theme::set_dark(!light);
+                    crate::theme::apply(ctx);
+                    if let Some(own) = self.own_window {
+                        win32::style_popup_window(
+                            own,
+                            crate::theme::rgb(crate::theme::p().border_strong),
+                        );
+                    }
+                    ctx.request_repaint();
                 }
                 AppEvent::Menu(event) => {
                     let cmd = self.tray.as_ref().and_then(|t| t.command_for(&event));
@@ -576,13 +593,14 @@ impl eframe::App for ClipSnipApp {
         ctx.request_repaint_after(Duration::from_secs(30));
 
         let popup_hotkey = self.store.settings.hotkey.clone();
-        // White card with a rounded navy border (Windows 11 also rounds the
-        // window itself, see `win32::style_popup_window`).
-        ui.painter()
-            .rect_filled(ui.max_rect(), 0.0, crate::theme::WHITE);
+        // Surface card with a hairline border (Windows 11 also rounds the
+        // window itself and draws a matching border, see
+        // `win32::style_popup_window`).
+        let pal = crate::theme::p();
+        ui.painter().rect_filled(ui.max_rect(), 0.0, pal.surface);
         let actions = egui::Frame::new()
-            .fill(crate::theme::WHITE)
-            .stroke(egui::Stroke::new(2.0, crate::theme::NAVY))
+            .fill(pal.surface)
+            .stroke(egui::Stroke::new(1.0, pal.border_strong))
             .corner_radius(egui::CornerRadius::same(8))
             .inner_margin(egui::Margin::symmetric(12, 10))
             .show(ui, |ui| {

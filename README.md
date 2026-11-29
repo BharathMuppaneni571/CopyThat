@@ -110,10 +110,13 @@ Taskbar → Other system tray icons. There is no installer; copy
 | Hover                  | Full text (up to about 1000 characters)                        |
 | `Ctrl+Shift+C`         | In **Hotkey only** mode: save the current clipboard            |
 
-The popup is a light, rounded card: a search box, then round buttons for
+The popup is a rounded card in the BreysonLabs website's "Showcase" style
+(near-black pill buttons, one green accent, soft grey surfaces), light or
+dark to follow Windows' app mode (Settings → Personalization → Colors). It
+has a pill search box, then round buttons for
 **+** (add an entry; `Ctrl+Enter` saves), **⚙** settings and **i** (About).
 Each row shows up to two lines of the entry and a sub-label such as
-"Pinned · 2 min ago". Pinned entries are listed first with a pin and a teal
+"Pinned · 2 min ago". Pinned entries are listed first with a pin and a green
 tint, then the rest, newest first. Image entries show a thumbnail with their
 size. Manually added entries say "manual". Settings has four pages (General,
 Capture, Storage, Hotkeys) with switches and a capture-mode selector. Drag the

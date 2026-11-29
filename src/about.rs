@@ -1,7 +1,7 @@
 //! About dialog and branding (F9): a centred white card with the logo,
 //! name, version, tagline and website link.
 
-use eframe::egui::{self, CornerRadius, Margin, RichText, Shadow, Stroke};
+use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke};
 
 use crate::theme;
 
@@ -15,7 +15,7 @@ pub const WEBSITE: &str = "https://breysonlabs.in";
 #[derive(Default)]
 pub struct About {
     pub open: bool,
-    logo: Option<egui::TextureHandle>,
+    logo: Option<(bool, egui::TextureHandle)>,
     error: Option<String>,
 }
 
@@ -27,20 +27,20 @@ impl About {
         }
         let logo = self.logo(ctx);
         let mut close = false;
+        let c = theme::p();
         let frame = egui::Frame::new()
-            .fill(theme::WHITE)
-            .stroke(Stroke::new(1.0, theme::BORDER))
-            .corner_radius(CornerRadius::same(14))
-            .inner_margin(Margin::symmetric(24, 22))
-            .shadow(Shadow {
-                offset: [0, 8],
-                blur: 28,
-                spread: 0,
-                color: egui::Color32::from_black_alpha(45),
-            });
+            .fill(c.surface)
+            .stroke(Stroke::new(1.0, c.border))
+            .corner_radius(CornerRadius::same(theme::RADIUS_LG))
+            .inner_margin(Margin::symmetric(28, 26))
+            .shadow(theme::shadow(c));
         let resp = egui::Modal::new(egui::Id::unique("clipsnip-about"))
             .frame(frame)
-            .backdrop_color(egui::Color32::from_black_alpha(70))
+            .backdrop_color(egui::Color32::from_black_alpha(if c.dark {
+                140
+            } else {
+                70
+            }))
             .show(ctx, |ui| {
                 ui.set_width(260.0);
                 ui.vertical_centered(|ui| {
@@ -51,24 +51,24 @@ impl About {
                     ui.label(
                         RichText::new(APP_NAME)
                             .font(theme::semibold(22.0))
-                            .color(theme::TEXT),
+                            .color(c.text),
                     );
                     ui.label(
                         RichText::new(format!("v{VERSION}"))
                             .font(theme::regular(13.5))
-                            .color(theme::TEXT_MUTED),
+                            .color(c.text_muted),
                     );
                     ui.add_space(10.0);
                     ui.label(
                         RichText::new(TAGLINE)
                             .font(theme::regular(14.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(c.text_muted),
                     );
                     let link = ui
                         .link(
                             RichText::new(WEBSITE)
                                 .font(theme::regular(14.0))
-                                .color(theme::TEAL_DARK)
+                                .color(c.accent_text)
                                 .underline(),
                         )
                         .on_hover_text("Open in your browser");
@@ -76,15 +76,11 @@ impl About {
                         self.error = crate::win32::shell_open(WEBSITE).err();
                     }
                     if let Some(e) = &self.error {
-                        ui.colored_label(theme::ERR, e);
+                        ui.colored_label(c.err, e);
                     }
                     ui.add_space(14.0);
-                    let close_btn =
-                        egui::Button::new(RichText::new("Close").font(theme::semibold(14.0)))
-                            .fill(theme::SLATE_SOFT)
-                            .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
-                            .corner_radius(CornerRadius::same(8))
-                            .min_size(egui::vec2(ui.available_width(), 34.0));
+                    let close_btn = theme::primary_button("Close")
+                        .min_size(egui::vec2(ui.available_width(), 36.0));
                     if ui.add(close_btn).clicked() {
                         close = true;
                     }
@@ -97,16 +93,18 @@ impl About {
     }
 
     fn logo(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
-        if self.logo.is_none()
-            && let Ok(img) = crate::icon::decode(crate::icon::LOGO_PNG)
+        let dark = theme::is_dark();
+        if self.logo.as_ref().map(|(d, _)| *d) != Some(dark)
+            && let Ok(img) = crate::icon::decode(crate::icon::logo_png(dark))
         {
             let color = egui::ColorImage::from_rgba_unmultiplied(
                 [img.width as usize, img.height as usize],
                 &img.pixels,
             );
-            self.logo = Some(ctx.load_texture("clipsnip-logo", color, Default::default()));
+            let tex = ctx.load_texture("clipsnip-logo", color, Default::default());
+            self.logo = Some((dark, tex));
         }
-        self.logo.clone()
+        self.logo.as_ref().map(|(_, t)| t.clone())
     }
 }
 

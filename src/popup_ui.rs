@@ -78,8 +78,8 @@ pub struct PopupUi {
     cache: Vec<usize>,
     // Thumbnail textures by image file name (None = failed to load).
     thumbs: HashMap<String, Option<egui::TextureHandle>>,
-    // ClipSnip logo for the header (loaded once).
-    logo: Option<egui::TextureHandle>,
+    // ClipSnip logo for the header, with the mode it was loaded for.
+    logo: Option<(bool, egui::TextureHandle)>,
 }
 
 impl PopupUi {
@@ -368,27 +368,28 @@ impl PopupUi {
         let id = egui::Id::unique(SEARCH_ID);
         let focused = ui.ctx().memory(|m| m.has_focus(id));
         let enabled = self.view == View::List;
+        let c = theme::p();
         let stroke = if focused {
-            Stroke::new(2.0, theme::NAVY)
+            Stroke::new(2.0, c.accent)
         } else {
-            Stroke::new(1.5, theme::BORDER_STRONG)
+            Stroke::new(1.0, c.border_active)
         };
+        let pill = CornerRadius::same(theme::PILL);
+        ui.painter().rect_filled(rect, pill, c.surface);
         ui.painter()
-            .rect_filled(rect, CornerRadius::same(10), theme::WHITE);
-        ui.painter()
-            .rect_stroke(rect, CornerRadius::same(10), stroke, StrokeKind::Inside);
+            .rect_stroke(rect, pill, stroke, StrokeKind::Inside);
         let icon = egui::Rect::from_center_size(
-            pos2(rect.left() + 20.0, rect.center().y),
+            pos2(rect.left() + 22.0, rect.center().y),
             vec2(16.0, 16.0),
         );
-        theme::icon_search(ui, icon, theme::TEXT_MUTED);
+        theme::icon_search(ui, icon, c.text_muted);
 
         // Text field: frameless, vertically centred inside the box.
         let font = theme::regular(15.0);
         let row_h = ui.fonts_mut(|f| f.row_height(&font));
         let text_rect = egui::Rect::from_min_max(
             pos2(icon.right() + 8.0, rect.center().y - row_h / 2.0 - 1.0),
-            pos2(rect.right() - 10.0, rect.center().y + row_h / 2.0 + 1.0),
+            pos2(rect.right() - 16.0, rect.center().y + row_h / 2.0 + 1.0),
         );
         let resp = ui.put(
             text_rect,
@@ -433,8 +434,8 @@ impl PopupUi {
         if let Some(id) = self.pending_delete {
             let title = store.get(id).map(row_title).unwrap_or_default();
             egui::Frame::new()
-                .fill(theme::SLATE)
-                .corner_radius(CornerRadius::same(8))
+                .fill(theme::p().card)
+                .corner_radius(CornerRadius::same(theme::RADIUS))
                 .inner_margin(egui::Margin::same(8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -443,13 +444,11 @@ impl PopupUi {
                         store::truncate_chars(&title, 40)
                     ));
                     ui.horizontal(|ui| {
-                        let del = egui::Button::new(RichText::new("Delete").color(theme::WHITE))
-                            .fill(theme::NAVY);
-                        if ui.add(del).clicked() {
+                        if ui.add(theme::danger_button("Delete")).clicked() {
                             out.push(UiAction::Delete(id));
                             self.pending_delete = None;
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui.add(theme::secondary_button("Cancel")).clicked() {
                             self.pending_delete = None;
                         }
                     });
@@ -461,7 +460,7 @@ impl PopupUi {
                 ui.label(
                     RichText::new(msg.as_str())
                         .font(theme::regular(13.0))
-                        .color(theme::TEAL_DARK),
+                        .color(theme::p().accent_text),
                 );
                 ui.ctx().request_repaint_after(STATUS_TTL);
             } else {
@@ -499,7 +498,7 @@ impl PopupUi {
             egui::Align2::CENTER_CENTER,
             hint,
             theme::regular(11.5),
-            theme::TEXT_MUTED,
+            theme::p().text_muted,
         );
     }
 
@@ -526,18 +525,12 @@ impl PopupUi {
         });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let save = egui::Button::new(
-                RichText::new("Save  (Ctrl+Enter)")
-                    .font(theme::semibold(14.0))
-                    .color(theme::WHITE),
-            )
-            .fill(theme::NAVY)
-            .min_size(vec2(150.0, 32.0));
+            let save = theme::primary_button("Save  (Ctrl+Enter)").min_size(vec2(150.0, 32.0));
             if ui.add_enabled(!self.editor.is_empty(), save).clicked() {
                 self.save_editor(out);
             }
             if ui
-                .add(egui::Button::new("Cancel").min_size(vec2(90.0, 32.0)))
+                .add(theme::secondary_button("Cancel").min_size(vec2(90.0, 32.0)))
                 .clicked()
             {
                 self.back_to_list();
@@ -560,7 +553,7 @@ impl PopupUi {
                             "No matches"
                         })
                         .font(theme::semibold(15.0))
-                        .color(theme::TEXT),
+                        .color(theme::p().text),
                     );
                     theme::muted(
                         ui,
@@ -591,10 +584,11 @@ impl PopupUi {
                     let entry = &store.entries[self.cache[row]];
                     let selected = row == self.selected;
                     let sub = sub_label(entry, now);
+                    let c = theme::p();
                     let sub_color = if entry.pinned {
-                        theme::TEAL_DARK
+                        c.accent_text
                     } else {
-                        theme::TEXT_MUTED
+                        c.text_muted
                     };
                     let sub_g = ui
                         .painter()
@@ -621,28 +615,29 @@ impl PopupUi {
 
                     if ui.is_rect_visible(rect) {
                         let p = ui.painter();
+                        // Pinned rows keep their green tint when selected; the
+                        // accent bar marks the selection in both cases.
                         let bg = match (entry.pinned, selected, resp.hovered()) {
-                            (true, true, _) => theme::TEAL_TINT_STRONG,
-                            (true, false, _) => theme::TEAL_TINT,
-                            (false, true, _) => theme::SELECT_BG,
-                            (false, false, true) => theme::HOVER_BG,
-                            _ => theme::WHITE,
+                            (true, _, _) => c.accent_soft,
+                            (false, true, _) => c.card,
+                            (false, false, true) => c.card_hover,
+                            _ => c.surface,
                         };
                         p.rect_filled(rect, CornerRadius::ZERO, bg);
                         if selected {
                             let bar = egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height()));
-                            p.rect_filled(bar, CornerRadius::same(1), theme::TEAL);
+                            p.rect_filled(bar, CornerRadius::same(2), c.accent);
                         }
                         let x0 = rect.left() + PAD_X;
                         let y0 = rect.top() + PAD_Y;
                         if entry.pinned {
                             let ir =
                                 egui::Rect::from_min_size(pos2(x0, y0 + 1.0), vec2(16.0, 16.0));
-                            theme::icon_pin(ui, ir, theme::TEAL_DARK);
+                            theme::icon_pin(ui, ir, c.accent);
                         }
                         let tx = x0 + ICON_COL;
                         if let Some(g) = &title_g {
-                            p.galley(pos2(tx, y0), g.clone(), theme::TEXT);
+                            p.galley(pos2(tx, y0), g.clone(), c.text);
                         } else if let Some(tex) = &thumb {
                             let r = egui::Rect::from_min_size(pos2(tx, y0), thumb_size(tex));
                             p.image(
@@ -653,8 +648,8 @@ impl PopupUi {
                             );
                             p.rect_stroke(
                                 r,
-                                CornerRadius::same(4),
-                                Stroke::new(1.0, theme::BORDER),
+                                CornerRadius::same(6),
+                                Stroke::new(1.0, c.border),
                                 StrokeKind::Outside,
                             );
                         }
@@ -663,7 +658,7 @@ impl PopupUi {
                         if entry.kind == EntryKind::Image {
                             let ir =
                                 egui::Rect::from_min_size(pos2(sx, sy + 1.0), vec2(13.0, 11.0));
-                            theme::icon_image(ui, ir, theme::TEXT_MUTED);
+                            theme::icon_image(ui, ir, c.text_muted);
                             sx += 18.0;
                         }
                         p.galley(pos2(sx, sy), sub_g, sub_color);
@@ -673,7 +668,7 @@ impl PopupUi {
                                 pos2(rect.left() + PAD_X, rect.bottom() - 0.5),
                                 pos2(rect.right() - PAD_X, rect.bottom() - 0.5),
                             ],
-                            Stroke::new(1.0, theme::BORDER),
+                            Stroke::new(1.0, c.border),
                         );
                     }
                     if selected && scroll_to {
@@ -721,18 +716,21 @@ impl PopupUi {
             .clone()
     }
 
-    /// The embedded ClipSnip logo as a texture (uploaded on first use).
+    /// The embedded ClipSnip logo as a texture: the navy original in light
+    /// mode, the outlined version in dark mode (reloaded when the mode changes).
     fn logo(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
-        if self.logo.is_none()
-            && let Ok(img) = crate::icon::decode(crate::icon::LOGO_PNG)
+        let dark = theme::is_dark();
+        if self.logo.as_ref().map(|(d, _)| *d) != Some(dark)
+            && let Ok(img) = crate::icon::decode(crate::icon::logo_png(dark))
         {
             let color = egui::ColorImage::from_rgba_unmultiplied(
                 [img.width as usize, img.height as usize],
                 &img.pixels,
             );
-            self.logo = Some(ctx.load_texture("clipsnip-header-logo", color, Default::default()));
+            let tex = ctx.load_texture("clipsnip-header-logo", color, Default::default());
+            self.logo = Some((dark, tex));
         }
-        self.logo.clone()
+        self.logo.as_ref().map(|(_, t)| t.clone())
     }
 }
 
@@ -740,7 +738,7 @@ impl PopupUi {
 fn title_galley(ui: &egui::Ui, entry: &Entry, width: f32) -> Arc<Galley> {
     let mut job = egui::text::LayoutJob::single_section(
         store::preview(&entry.text, PREVIEW_CHARS),
-        egui::TextFormat::simple(theme::regular(14.5), theme::TEXT),
+        egui::TextFormat::simple(theme::regular(14.5), theme::p().text),
     );
     job.wrap = egui::text::TextWrapping {
         max_width: width,

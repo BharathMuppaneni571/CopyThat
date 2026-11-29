@@ -254,8 +254,8 @@ impl SettingsPanel {
         ui.horizontal_top(|ui| {
             // ---- sidebar
             egui::Frame::new()
-                .fill(theme::SLATE_SOFT)
-                .corner_radius(egui::CornerRadius::same(10))
+                .fill(theme::p().card)
+                .corner_radius(egui::CornerRadius::same(theme::RADIUS_MD))
                 .inner_margin(egui::Margin::same(6))
                 .show(ui, |ui| {
                     ui.set_width(112.0);
@@ -354,7 +354,7 @@ impl SettingsPanel {
         } else {
             "Pause capture".to_string()
         };
-        if ui.button(pause_text).clicked() {
+        if ui.add(theme::secondary_button(&pause_text)).clicked() {
             out.push(SettingsAction::TogglePause);
         }
         ui.add_space(6.0);
@@ -419,22 +419,26 @@ impl SettingsPanel {
         if self.confirm_clear {
             ui.label("Delete all unpinned entries?");
             ui.horizontal(|ui| {
-                let yes = egui::Button::new(egui::RichText::new("Yes, clear").color(theme::WHITE))
-                    .fill(theme::NAVY);
-                if ui.add(yes).clicked() {
+                if ui.add(theme::danger_button("Yes, clear")).clicked() {
                     out.push(SettingsAction::ClearUnpinned);
                     self.confirm_clear = false;
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.add(theme::secondary_button("Cancel")).clicked() {
                     self.confirm_clear = false;
                 }
             });
         } else {
             ui.horizontal(|ui| {
-                if ui.button("Clear unpinned history").clicked() {
+                if ui
+                    .add(theme::secondary_button("Clear unpinned history"))
+                    .clicked()
+                {
                     self.confirm_clear = true;
                 }
-                if ui.button("Open data folder").clicked() {
+                if ui
+                    .add(theme::secondary_button("Open data folder"))
+                    .clicked()
+                {
                     out.push(SettingsAction::OpenDataFolder);
                 }
             });
@@ -460,19 +464,17 @@ impl SettingsPanel {
                         .margin(egui::Margin::symmetric(8, 7)),
                 );
                 let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let apply = egui::Button::new(egui::RichText::new("Apply").color(theme::WHITE))
-                    .fill(theme::NAVY)
-                    .min_size(egui::vec2(64.0, 34.0));
+                let apply = theme::primary_button("Apply").min_size(egui::vec2(72.0, 34.0));
                 if ui.add(apply).clicked() || enter {
                     out.push(SettingsAction::ApplyHotkey(slot, input.trim().to_string()));
                 }
             });
             match status {
                 Some(Ok(m)) => {
-                    ui.colored_label(theme::OK, m);
+                    ui.colored_label(theme::p().accent_text, m);
                 }
                 Some(Err(m)) => {
-                    ui.colored_label(theme::ERR, m);
+                    ui.colored_label(theme::p().err, m);
                 }
                 None => {}
             }
@@ -491,15 +493,24 @@ impl SettingsPanel {
 fn sidebar_item(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
+    let c = theme::p();
     let fill = if selected {
-        theme::BORDER
+        c.surface
     } else if resp.hovered() {
-        theme::SLATE
+        c.card_hover
     } else {
         egui::Color32::TRANSPARENT
     };
     ui.painter()
-        .rect_filled(rect, egui::CornerRadius::same(7), fill);
+        .rect_filled(rect, egui::CornerRadius::same(theme::RADIUS), fill);
+    if selected {
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(theme::RADIUS),
+            egui::Stroke::new(1.0, c.border),
+            egui::StrokeKind::Inside,
+        );
+    }
     let font = if selected {
         theme::semibold(14.0)
     } else {
@@ -510,7 +521,7 @@ fn sidebar_item(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
         egui::Align2::LEFT_CENTER,
         label,
         font,
-        theme::TEXT,
+        c.text,
     );
     resp.clicked()
 }

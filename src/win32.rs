@@ -335,6 +335,29 @@ pub fn taskbar_is_light() -> bool {
     rc == ERROR_SUCCESS && value != 0
 }
 
+/// Do Windows apps use light mode? Reads
+/// HKCU\...\Themes\Personalize\AppsUseLightTheme (Settings ->
+/// Personalization -> Colors -> "Choose your app mode"). Defaults to light
+/// (the Windows default for apps) if the value is missing.
+pub fn apps_use_light_theme() -> bool {
+    let mut value = 1u32;
+    let mut size = 4u32;
+    // SAFETY: HKCU only; static strings; `value` is a writable DWORD and
+    // `size` matches it.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut value as *mut u32 as *mut c_void),
+            Some(&mut size),
+        )
+    };
+    rc != ERROR_SUCCESS || value != 0
+}
+
 // ---------------------------------------------------------- start with Windows
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");

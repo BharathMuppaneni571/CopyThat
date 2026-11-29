@@ -14,6 +14,13 @@ pub const TRAY_LIGHT_PNG: &[u8] = include_bytes!("../assets/tray-light.png");
 /// 32×32 tray icon for a light taskbar: the navy original.
 pub const TRAY_DARK_PNG: &[u8] = include_bytes!("../assets/tray-dark.png");
 
+/// In-app logo (popup header, About): the navy original on the light
+/// popup, the outlined version on the dark one, where plain navy would
+/// barely show.
+pub fn logo_png(dark: bool) -> &'static [u8] {
+    if dark { ICON_PNG } else { LOGO_PNG }
+}
+
 /// Tray icon bytes for the current taskbar theme (F9.3): light icon on a
 /// dark taskbar, dark icon on a light taskbar.
 pub fn tray_png(taskbar_is_light: bool) -> &'static [u8] {
