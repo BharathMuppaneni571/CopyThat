@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use crate::i18n::t;
 use crate::images::{self, ImageRef};
+use crate::platform as win32;
 use crate::settings::{CaptureMode, Settings};
-use crate::win32;
 
 pub const POLL_INTERVAL: Duration = Duration::from_millis(500);
 /// How long a value written by CopyThat is remembered as "ours".
@@ -53,7 +53,7 @@ pub struct WatcherShared {
     mode: AtomicU8,
     capture_images: AtomicBool,
     max_image_bytes: AtomicU64,
-    images_dir: PathBuf,
+    images_dir: Mutex<PathBuf>,
     last_written_by_us: Mutex<Option<OwnWrite>>,
 }
 
@@ -63,7 +63,7 @@ impl WatcherShared {
             mode: AtomicU8::new(0),
             capture_images: AtomicBool::new(false),
             max_image_bytes: AtomicU64::new(0),
-            images_dir,
+            images_dir: Mutex::new(images_dir),
             last_written_by_us: Mutex::new(None),
         };
         s.apply_settings(settings);
@@ -102,6 +102,21 @@ impl WatcherShared {
 
     /// True (once) if the current clipboard content is what we wrote:
     /// same sequence number, or (as a fallback) the same text.
+    fn images_dir(&self) -> PathBuf {
+        self.images_dir
+            .lock()
+            .map(|d| d.clone())
+            .unwrap_or_else(|e| e.into_inner().clone())
+    }
+
+    /// Store new captures in `dir` (after the data folder moved).
+    pub fn set_images_dir(&self, dir: PathBuf) {
+        match self.images_dir.lock() {
+            Ok(mut d) => *d = dir,
+            Err(e) => *e.into_inner() = dir,
+        }
+    }
+
     fn take_if_own_write(&self, seq: u32, text: Option<&str>) -> bool {
         let Ok(mut g) = self.last_written_by_us.lock() else {
             return false;
@@ -170,6 +185,10 @@ fn watch_loop(
     let mut clipboard: Option<arboard::Clipboard> = None;
     // Whatever is already on the clipboard at startup is not recorded.
     let mut last_seq = win32::clipboard_sequence_number();
+    // Without a change counter (seq 0, Linux) changes are found by content:
+    // a hash of what was last read. None until the first read, which only
+    // primes it, so startup content is skipped like on the other platforms.
+    let mut last_content: Option<blake3::Hash> = None;
     tracing::info!("clipboard watcher started");
 
     loop {
@@ -221,12 +240,20 @@ fn watch_loop(
         };
         last_seq = seq;
 
+        let by_content = seq == 0 && !manual;
+        if by_content
+            && let Some(t) = &text
+            && !content_changed(&mut last_content, b"t", t.as_bytes())
+        {
+            continue;
+        }
+
         let own = shared.take_if_own_write(seq, text.as_deref());
         let decision = decide(mode, manual, sensitive, own);
         let captured = match decision {
             Decision::Record => match text {
                 Some(t) => Some(Captured::Text(t)),
-                None => capture_image(shared, cb, manual),
+                None => capture_image(shared, cb, manual, by_content.then_some(&mut last_content)),
             },
             Decision::SkipSensitive => {
                 tracing::debug!("skipped content marked sensitive");
@@ -256,12 +283,27 @@ fn watch_loop(
     }
 }
 
+/// Remember a hash of `kind` + `bytes`. True when it differs from the last
+/// one; the very first call only primes and returns false.
+fn content_changed(last: &mut Option<blake3::Hash>, kind: &[u8], bytes: &[u8]) -> bool {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(kind);
+    hasher.update(bytes);
+    let hash = hasher.finalize();
+    let changed = last.is_some_and(|prev| prev != hash);
+    *last = Some(hash);
+    changed
+}
+
 /// Try to capture a bitmap (F2). Returns None when there is nothing to
 /// record and this was not a manual capture.
+/// `last_content` is set when changes are detected by content (see
+/// `watch_loop`): an unchanged image is skipped before the PNG encode.
 fn capture_image(
     shared: &WatcherShared,
     cb: &mut arboard::Clipboard,
     manual: bool,
+    last_content: Option<&mut Option<blake3::Hash>>,
 ) -> Option<Captured> {
     let nothing = |why: &str| manual.then(|| Captured::Nothing(why.to_string()));
     if !shared.capture_images.load(Ordering::Relaxed) {
@@ -275,9 +317,14 @@ fn capture_image(
             return nothing(t("Could not read the clipboard image"));
         }
     };
+    if let Some(last) = last_content
+        && !content_changed(last, b"i", &img.bytes)
+    {
+        return None;
+    }
     let limit = shared.max_image_bytes.load(Ordering::Relaxed);
     match images::store_image(
-        &shared.images_dir,
+        &shared.images_dir(),
         &img.bytes,
         img.width as u32,
         img.height as u32,
@@ -346,6 +393,21 @@ mod tests {
     use CaptureMode::*;
 
     #[test]
+    fn content_change_detection() {
+        let mut last = None;
+        assert!(
+            !content_changed(&mut last, b"t", b"a"),
+            "first read only primes"
+        );
+        assert!(!content_changed(&mut last, b"t", b"a"));
+        assert!(content_changed(&mut last, b"t", b"b"));
+        assert!(
+            content_changed(&mut last, b"i", b"b"),
+            "same bytes, other kind"
+        );
+    }
+
+    #[test]
     fn decisions_always_mode() {
         assert_eq!(decide(Always, false, false, false), Decision::Record);
         assert_eq!(decide(Always, false, true, false), Decision::SkipSensitive);
@@ -395,6 +457,6 @@ mod tests {
         s.apply_settings(&st);
         assert_eq!(s.mode(), HotkeyOnly);
         assert!(s.capture_images.load(Ordering::Relaxed));
-        assert_eq!(s.max_image_bytes.load(Ordering::Relaxed), 10 * 1024 * 1024);
+        assert_eq!(s.max_image_bytes.load(Ordering::Relaxed), 200 * 1024 * 1024);
     }
 }

@@ -37,6 +37,35 @@ pub fn default_data_dir() -> Option<PathBuf> {
         .map(|p| p.join("CopyThat"))
 }
 
+/// In the default data folder: the path of a custom data folder, if the user
+/// moved their data. Kept apart from history.json, which moves with the data.
+pub const DATA_LOCATION_FILE: &str = "data_location.txt";
+
+/// The custom data folder recorded in the default folder, if any.
+pub fn read_data_location() -> Option<PathBuf> {
+    let file = default_data_dir()?.join(DATA_LOCATION_FILE);
+    let text = fs::read_to_string(file).ok()?;
+    let path = text.trim();
+    (!path.is_empty()).then(|| PathBuf::from(path))
+}
+
+/// Record `custom` as the data folder, or go back to the default with None.
+pub fn write_data_location(custom: Option<&Path>) -> io::Result<()> {
+    let default = default_data_dir()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no default data folder"))?;
+    let file = default.join(DATA_LOCATION_FILE);
+    match custom {
+        Some(dir) => {
+            fs::create_dir_all(&default)?;
+            fs::write(file, dir.to_string_lossy().as_bytes())
+        }
+        None => match fs::remove_file(file) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+    }
+}
+
 /// Name for a quarantined corrupt file, e.g. `history.corrupt-20261129T101500.123Z.json`.
 pub fn corrupt_file_name(now: DateTime<Utc>) -> String {
     format!("history.corrupt-{}.json", now.format("%Y%m%dT%H%M%S%.3fZ"))
@@ -96,6 +125,9 @@ pub struct Entry {
     /// PNG size in bytes, for the storage limit (image entries only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_bytes: Option<u64>,
+    /// Text extracted by background OCR (image entries only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocr_text: Option<String>,
     /// When the entry was first recorded.
     pub created_at: DateTime<Utc>,
     /// Last change: re-copy (move to top), pin change, manual flag.
@@ -117,6 +149,7 @@ impl Entry {
             image_file: None,
             image_size: None,
             image_bytes: None,
+            ocr_text: None,
             created_at: now,
             updated_at: now,
             pinned: false,
@@ -134,6 +167,7 @@ impl Entry {
             image_file: Some(img.file.clone()),
             image_size: Some([img.width, img.height]),
             image_bytes: Some(img.bytes),
+            ocr_text: None,
             created_at: now,
             updated_at: now,
             pinned: false,
@@ -156,12 +190,22 @@ impl Entry {
             }
     }
 
-    /// Text that search matches against. Images match "image" and "WxH".
+    /// Text that search matches against. Images match "image", "WxH", and
+    /// any text extracted by background OCR.
     fn search_text(&self) -> std::borrow::Cow<'_, str> {
         match (self.kind, self.image_size) {
             (EntryKind::Text, _) => self.text.as_str().into(),
-            (EntryKind::Image, Some([w, h])) => format!("image {w}x{h} {w}×{h}").into(),
-            (EntryKind::Image, None) => "image".into(),
+            (EntryKind::Image, Some([w, h])) => {
+                let base = format!("image {w}x{h} {w}×{h}");
+                match &self.ocr_text {
+                    Some(t) => format!("{base} {t}").into(),
+                    None => base.into(),
+                }
+            }
+            (EntryKind::Image, None) => match &self.ocr_text {
+                Some(t) => format!("image {t}").into(),
+                None => "image".into(),
+            },
         }
     }
 }
@@ -226,6 +270,7 @@ fn migrate_v1(v1: V1File) -> HistoryFile {
             image_file: None,
             image_size: None,
             image_bytes: None,
+            ocr_text: None,
             created_at: e.created_at,
             updated_at: e.created_at,
             pinned: e.pinned,
@@ -436,6 +481,12 @@ impl Store {
         &self.images_dir
     }
 
+    /// Persist to `dir` from now on (after its files were copied there).
+    pub fn relocate(&mut self, dir: &Path) {
+        self.path = dir.join(HISTORY_FILE);
+        self.images_dir = dir.join(images::IMAGES_DIR);
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -466,6 +517,14 @@ impl Store {
         self.add(EntryKind::Text, text, source, || {
             Entry::new_text(text.to_string(), source)
         })
+    }
+
+    /// Store OCR text for an image entry (called when background OCR finishes).
+    pub fn set_ocr_text(&mut self, id: Uuid, text: String) {
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) {
+            entry.ocr_text = Some(text);
+            self.touch();
+        }
     }
 
     /// Record an image already written to disk by [`images::store_image`].
@@ -575,6 +634,21 @@ impl Store {
         self.evict();
         self.touch();
         Some(now)
+    }
+
+    /// Update the text of an existing text entry. Returns `false` if the
+    /// entry was not found or is not a text entry.
+    pub fn update_text(&mut self, id: Uuid, new_text: String) -> bool {
+        let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) else {
+            return false;
+        };
+        if entry.kind != EntryKind::Text {
+            return false;
+        }
+        entry.text = new_text;
+        entry.updated_at = Utc::now();
+        self.touch();
+        true
     }
 
     /// Remove an entry (pinned or not; the UI confirms pinned deletes) and
@@ -703,7 +777,7 @@ pub fn filter_entries<'a>(entries: &'a [Entry], query: &str) -> Vec<&'a Entry> {
 /// Same as [`filter_entries`] but returns indices into `entries`.
 pub fn filter_indices(entries: &[Entry], query: &str) -> Vec<usize> {
     let q = query.trim().to_lowercase();
-    let matches = |e: &Entry| q.is_empty() || e.search_text().to_lowercase().contains(&q);
+    let matches = |e: &Entry| q.is_empty() || fuzzy_match(&e.search_text().to_lowercase(), &q);
     let pick = |pinned: bool| {
         entries
             .iter()
@@ -713,6 +787,69 @@ pub fn filter_indices(entries: &[Entry], query: &str) -> Vec<usize> {
             .map(|(i, _)| i)
     };
     pick(true).chain(pick(false)).collect()
+}
+
+/// Fuzzy match: returns true if `text` contains `query` exactly, or if any
+/// word in `text` is similar enough to any query word (Jaro-Winkler ≥ 0.82).
+fn fuzzy_match(text: &str, query: &str) -> bool {
+    if text.contains(query) {
+        return true;
+    }
+    let query_words: Vec<&str> = query.split_whitespace().collect();
+    if query_words.is_empty() {
+        return true;
+    }
+    let text_words: Vec<&str> = text.split_whitespace().collect();
+    // Every query word must match at least one text word (exact substring or fuzzy).
+    query_words.iter().all(|qw| {
+        // Short queries (1-2 chars) require exact substring — fuzzy on them is too noisy.
+        if qw.len() <= 2 {
+            return text_words.iter().any(|tw| tw.contains(qw));
+        }
+        text_words
+            .iter()
+            .any(|tw| tw.contains(qw) || strsim::jaro_winkler(qw, tw) >= 0.82)
+    })
+}
+
+#[cfg(test)]
+mod fuzzy_tests {
+    use super::fuzzy_match;
+
+    #[test]
+    fn exact_substring() {
+        assert!(fuzzy_match("hello world", "hello"));
+        assert!(fuzzy_match("hello world", "world"));
+    }
+
+    #[test]
+    fn ocr_typos_match() {
+        // OCR produced "confim" instead of "confirm"
+        assert!(fuzzy_match("confim whether", "confirm"));
+        // OCR produced "runing" instead of "running"
+        assert!(fuzzy_match("aculy runing", "running"));
+        // OCR produced "immediatey" instead of "immediately"
+        assert!(fuzzy_match("immediatey", "immediately"));
+    }
+
+    #[test]
+    fn short_query_exact_only() {
+        assert!(fuzzy_match("hello", "he"));
+        assert!(!fuzzy_match("world", "he"));
+    }
+
+    #[test]
+    fn no_false_positives() {
+        assert!(!fuzzy_match("clipboard manager", "screenshot"));
+    }
+
+    #[test]
+    fn multi_word_query() {
+        assert!(fuzzy_match(
+            "confim whether ocr is runing",
+            "confirm running"
+        ));
+    }
 }
 
 // ------------------------------------------------------------- display
@@ -763,6 +900,70 @@ pub fn relative_time(then: DateTime<Utc>, now: DateTime<Utc>) -> String {
         172_800..=2_591_999 => tf("{0} days ago", &[&(secs / 86_400)]),
         _ => then.format("%Y-%m-%d").to_string(),
     }
+}
+
+/// Info about a file on disk, used by the storage details UI.
+#[derive(Debug, Clone)]
+pub struct StorageFileInfo {
+    /// File name (relative to the images directory).
+    pub name: String,
+    /// Size in bytes.
+    pub bytes: u64,
+    /// Image dimensions if known from the entry.
+    pub dimensions: Option<[u32; 2]>,
+}
+
+/// Scan the data directory and return the top `limit` largest files (images
+/// and history.json), sorted biggest first.
+pub fn scan_large_files(store: &Store, limit: usize) -> Vec<StorageFileInfo> {
+    let mut files = Vec::new();
+
+    // history.json size
+    if let Ok(meta) = fs::metadata(store.path()) {
+        files.push(StorageFileInfo {
+            name: HISTORY_FILE.to_string(),
+            bytes: meta.len(),
+            dimensions: None,
+        });
+    }
+
+    // Image files referenced by entries
+    let images_dir = store.images_dir();
+    for entry in &store.entries {
+        if let Some(ref file) = entry.image_file {
+            let path = images_dir.join(file);
+            if let Ok(meta) = fs::metadata(&path) {
+                files.push(StorageFileInfo {
+                    name: file.clone(),
+                    bytes: meta.len(),
+                    dimensions: entry.image_size,
+                });
+            }
+        }
+    }
+
+    files.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    files.truncate(limit);
+    files
+}
+
+/// Total size of data directory on disk (history.json + all images).
+pub fn disk_usage(store: &Store) -> u64 {
+    let mut total = 0u64;
+    if let Ok(meta) = fs::metadata(store.path()) {
+        total += meta.len();
+    }
+    let images_dir = store.images_dir();
+    if let Ok(rd) = fs::read_dir(images_dir) {
+        for entry in rd.flatten() {
+            if let Ok(meta) = entry.metadata() {
+                if meta.is_file() {
+                    total += meta.len();
+                }
+            }
+        }
+    }
+    total
 }
 
 /// "1.2 MB", "340 KB", "12 B".

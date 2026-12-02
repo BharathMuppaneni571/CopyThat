@@ -98,6 +98,7 @@ impl Tray {
             .with_tooltip(tooltip(mode))
             .with_icon(make_icon(mode == CaptureMode::Paused, light_taskbar)?)
             .with_menu(Box::new(menu))
+            .with_menu_on_left_click(false)
             .build()
             .map_err(|e| e.to_string())?;
 
@@ -193,8 +194,12 @@ impl Tray {
 
     /// Windows notification from the tray icon (a toast on Windows 10/11).
     pub fn notify(&self, title: &str, text: &str) -> bool {
+        // tray-icon only exposes the window handle on Windows.
+        #[cfg(target_os = "windows")]
         let hwnd = self.icon.window_handle() as isize;
-        crate::win32::tray_notify(hwnd, title, text)
+        #[cfg(not(target_os = "windows"))]
+        let hwnd = 0;
+        crate::platform::tray_notify(hwnd, title, text)
     }
 }
 

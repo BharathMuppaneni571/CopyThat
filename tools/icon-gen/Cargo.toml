@@ -5,4 +5,3 @@ edition = "2024"
 
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["ico", "png"] }
-resvg = "0.50.0"

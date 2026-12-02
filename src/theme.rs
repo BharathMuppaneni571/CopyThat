@@ -486,12 +486,17 @@ pub fn secondary_button(text: &str) -> egui::Button<'static> {
 /// Destructive pill button: error-red fill with a white label, for confirms
 /// that delete data.
 pub fn danger_button(text: &str) -> egui::Button<'static> {
+    // Soft tint instead of solid red: still clearly destructive, less loud.
     let c = p();
-    let fill = if c.dark { hex(0xD9372E) } else { c.err };
+    let (fill, fg) = if c.dark {
+        (hex(0x3B2224), hex(0xFF8A80))
+    } else {
+        (hex(0xFCEBEA), hex(0xB42318))
+    };
     egui::Button::new(
         egui::RichText::new(text.to_string())
             .font(semibold(14.0))
-            .color(Color32::WHITE),
+            .color(fg),
     )
     .fill(fill)
     .stroke(Stroke::NONE)
@@ -860,6 +865,89 @@ pub fn icon_image(ui: &Ui, r: Rect, color: Color32) {
     );
     ui.painter()
         .circle_filled(pos2(b.right() - 2.0, b.top() + 2.0), 1.2, color);
+}
+
+/// Trash-can icon for the delete action.
+pub fn icon_trash(ui: &Ui, r: Rect, color: Color32) {
+    let s = Stroke::new(1.4, color);
+    let c = r.center();
+    let w = r.width().min(r.height());
+    let hw = w * 0.35;
+    let hh = w * 0.4;
+    let p = ui.painter();
+    // Lid
+    p.line_segment(
+        [
+            pos2(c.x - hw, c.y - hh + 1.0),
+            pos2(c.x + hw, c.y - hh + 1.0),
+        ],
+        s,
+    );
+    // Handle on lid
+    p.line_segment(
+        [
+            pos2(c.x - hw * 0.35, c.y - hh + 1.0),
+            pos2(c.x - hw * 0.35, c.y - hh - 1.5),
+        ],
+        s,
+    );
+    p.line_segment(
+        [
+            pos2(c.x - hw * 0.35, c.y - hh - 1.5),
+            pos2(c.x + hw * 0.35, c.y - hh - 1.5),
+        ],
+        s,
+    );
+    p.line_segment(
+        [
+            pos2(c.x + hw * 0.35, c.y - hh - 1.5),
+            pos2(c.x + hw * 0.35, c.y - hh + 1.0),
+        ],
+        s,
+    );
+    // Body (trapezoid)
+    let bw_top = hw * 0.9;
+    let bw_bot = hw * 0.75;
+    p.line_segment(
+        [
+            pos2(c.x - bw_top, c.y - hh + 1.0),
+            pos2(c.x - bw_bot, c.y + hh),
+        ],
+        s,
+    );
+    p.line_segment(
+        [
+            pos2(c.x + bw_top, c.y - hh + 1.0),
+            pos2(c.x + bw_bot, c.y + hh),
+        ],
+        s,
+    );
+    p.line_segment(
+        [pos2(c.x - bw_bot, c.y + hh), pos2(c.x + bw_bot, c.y + hh)],
+        s,
+    );
+    // Vertical line inside
+    p.line_segment([pos2(c.x, c.y - hh + 3.5), pos2(c.x, c.y + hh - 1.5)], s);
+}
+
+/// Pencil / edit icon.
+pub fn icon_edit(ui: &Ui, r: Rect, color: Color32) {
+    let s = Stroke::new(1.4, color);
+    let c = r.center();
+    let w = r.width().min(r.height());
+    let h = w * 0.4;
+    let p = ui.painter();
+    // Pencil body (two parallel diagonal lines + tip)
+    let top_right = pos2(c.x + h * 0.7, c.y - h * 0.9);
+    let bot_left = pos2(c.x - h * 0.9, c.y + h * 0.7);
+    let tip = pos2(c.x - h, c.y + h);
+    let off = vec2(1.5, 1.5);
+    p.line_segment([top_right, bot_left], s);
+    p.line_segment([bot_left, tip], s);
+    p.line_segment([top_right + off, bot_left + off], s);
+    p.line_segment([bot_left + off, tip], s);
+    // Top cap
+    p.line_segment([top_right, top_right + off], s);
 }
 
 pub fn icon_warning(ui: &Ui, r: Rect) {

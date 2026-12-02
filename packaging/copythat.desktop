@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=CopyThat
+GenericName=Clipboard Manager
+Comment=Clipboard history manager with pinned snippets
+Exec=copythat
+Icon=copythat
+Terminal=false
+Categories=Utility;GTK;
+Keywords=clipboard;copy;paste;history;
+StartupNotify=false
+StartupWMClass=copythat

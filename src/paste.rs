@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 
-use crate::win32::{self, WindowHandle};
+use crate::platform::{self as win32, WindowHandle};
 
 /// Delay between restoring focus and sending Ctrl+V.
 pub const PASTE_DELAY: Duration = Duration::from_millis(80);
@@ -43,18 +43,30 @@ pub fn send_ctrl_v_later(target: WindowHandle) {
     }
 }
 
+/// The paste shortcut: Cmd+V on macOS, Ctrl+V elsewhere.
+const PASTE_MODIFIER: Key = if cfg!(target_os = "macos") {
+    Key::Meta
+} else {
+    Key::Control
+};
+
 fn send_ctrl_v() -> Result<(), String> {
     let mut enigo = Enigo::new(&Settings::default()).map_err(|e| e.to_string())?;
     enigo
-        .key(Key::Control, Direction::Press)
+        .key(PASTE_MODIFIER, Direction::Press)
         .map_err(|e| e.to_string())?;
-    // Use the virtual key V (not a Unicode character) so apps see a real shortcut.
+    // On Windows use the virtual key V (not a Unicode character) so apps see a
+    // real shortcut; `Key::V` only exists there.
+    #[cfg(target_os = "windows")]
+    let v_key = Key::V;
+    #[cfg(not(target_os = "windows"))]
+    let v_key = Key::Unicode('v');
     let v = enigo
-        .key(Key::V, Direction::Click)
+        .key(v_key, Direction::Click)
         .map_err(|e| e.to_string());
-    // Always release Ctrl, even if the V press failed.
+    // Always release the modifier, even if the V press failed.
     let release = enigo
-        .key(Key::Control, Direction::Release)
+        .key(PASTE_MODIFIER, Direction::Release)
         .map_err(|e| e.to_string());
     v.and(release)
 }

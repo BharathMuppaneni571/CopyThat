@@ -1,27 +1,48 @@
 [package]
 name = "copythat"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
-description = "User-level clipboard history manager with pinned snippets for Windows"
+description = "Cross-platform clipboard history manager with pinned snippets"
+license = "MIT"
+homepage = "https://github.com/BharathMuppaneni571/CopyThat"
+repository = "https://github.com/BharathMuppaneni571/CopyThat"
 
 [dependencies]
 arboard = "3.7.0"
 blake3 = "1.8.8"
 chrono = { version = "0.4.45", features = ["serde"] }
 directories = "6.0.0"
-eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "system_fonts"] }
+# x11/wayland only matter on Linux, where winit refuses to build without one.
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "system_fonts", "x11", "wayland"] }
 enigo = "0.6.1"
 global-hotkey = "0.10.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 raw-window-handle = "0.6.2"
 serde = { version = "1.0.229", features = ["derive"] }
+strsim = "0.11"
 serde_json = "1.0.154"
 tracing = "0.1.44"
 tracing-appender = "0.2.5"
 tracing-subscriber = "0.3.23"
-tray-icon = "0.27.0"
+# No default features: the default Linux backend needs a GTK main loop on the
+# tray's thread, which this app does not run. Linux uses KSNI instead (below).
+tray-icon = { version = "0.27.0", default-features = false }
+tract-onnx = "0.21"
+ureq = "3"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Registry", "Win32_UI_Shell", "Win32_Graphics_Dwm", "Win32_Globalization"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# StatusNotifierItem over D-Bus on its own thread; no GTK event loop needed.
+tray-icon = { version = "0.27.0", default-features = false, features = ["ksni"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Already in the tree through winit; used for focus, pasteboard and locale.
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
 
 [dev-dependencies]
 egui_system_font_provider = "0.37.0"
@@ -32,5 +53,26 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
-[build-dependencies]
+[target.'cfg(target_os = "windows")'.build-dependencies]
 embed-resource = "3.0.12"
+
+# --- Linux packaging ---
+
+[package.metadata.deb]
+maintainer = "BreysonLabs"
+section = "utils"
+priority = "optional"
+depends = "$auto"
+assets = [
+    ["target/release/copythat", "usr/bin/", "755"],
+    ["packaging/copythat.desktop", "usr/share/applications/", "644"],
+    ["assets/icon.png", "usr/share/icons/hicolor/256x256/apps/copythat.png", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/copythat", dest = "/usr/bin/copythat", mode = "0755" },
+    { source = "packaging/copythat.desktop", dest = "/usr/share/applications/copythat.desktop", mode = "0644" },
+    { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/copythat.png", mode = "0644" },
+]
+

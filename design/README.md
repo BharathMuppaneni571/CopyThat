@@ -134,5 +134,5 @@ When the website's Showcase style changes:
 
 The logo source and its renders live in [`../assets`](../assets); the
 README's "About and branding" section explains each file and how to
-regenerate them. In the UI, use `crate::icon::logo_png(dark)`: the navy
-original on the light popup, the outlined version on the dark one.
+regenerate them. In the UI, use `crate::icon::logo_png(dark)`: solid black
+on the light popup, solid white on the dark one, no background.

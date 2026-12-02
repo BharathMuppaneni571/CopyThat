@@ -4,6 +4,9 @@
 **/*.pdb
 /dist/*.exe
 
+# Personal Claude Code settings
+.claude/settings.local.json
+
 # Editor / OS clutter
 .vscode/
 .idea/

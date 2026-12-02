@@ -1,0 +1,344 @@
+//! Linux platform helpers — the counterpart of `win32.rs`.
+//!
+//! Provides the same public API surface so the rest of the codebase can use
+//! `crate::platform::*` regardless of OS.  Where a Windows concept has no
+//! Linux equivalent the function is a harmless no-op or returns a sensible
+//! default.
+
+use std::path::Path;
+use std::process::Command;
+
+// ---------------------------------------------------------------- window handle
+
+/// A window handle (X11 window id or Wayland — stored as a plain integer so
+/// callers never see platform types).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowHandle(u64);
+
+impl WindowHandle {
+    pub fn from_raw(raw: isize) -> Option<Self> {
+        (raw > 0).then_some(Self(raw as u64))
+    }
+}
+
+// ---------------------------------------------------------------- clipboard
+
+/// Clipboard sequence number.  Linux has no global counter, so we always
+/// return 0 which makes the watcher treat every poll as "possibly changed"
+/// and fall through to the arboard read (cheap).
+pub fn clipboard_sequence_number() -> u32 {
+    0
+}
+
+/// Linux has no standard "sensitive" clipboard format.  KDE's
+/// `x-kde-passwordManagerHint` is the closest, but reading X selections just
+/// to check a custom target is heavyweight.  Return false (never skip).
+pub fn clipboard_is_marked_sensitive() -> bool {
+    false
+}
+
+// ---------------------------------------------------------------- windows
+
+/// The window that currently has keyboard focus.
+pub fn foreground_window() -> Option<WindowHandle> {
+    // xdotool getactivewindow returns the X11 window id.
+    let output = Command::new("xdotool")
+        .arg("getactivewindow")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&output.stdout);
+    let id: u64 = s.trim().parse().ok()?;
+    Some(WindowHandle(id))
+}
+
+/// Try to bring `window` to the front.
+pub fn bring_to_front(window: WindowHandle) -> bool {
+    Command::new("xdotool")
+        .args(["windowactivate", "--sync", &window.0.to_string()])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+pub fn is_window_visible(_window: WindowHandle) -> bool {
+    true
+}
+
+/// Try to give focus back to `target`.
+pub fn restore_foreground(target: WindowHandle) -> bool {
+    bring_to_front(target)
+}
+
+/// Not done here; the app centers the popup itself when this returns false
+/// (the window starts far off-screen).
+pub fn center_on_cursor_monitor(_window: WindowHandle) -> bool {
+    false
+}
+
+/// Open a URL or folder with the desktop's default handler.
+pub fn shell_open(target: &str) -> Result<(), String> {
+    Command::new("xdg-open")
+        .arg(target)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("xdg-open failed: {e}"))
+}
+
+/// No-op on Linux (Windows 11 rounded corners).
+pub fn style_popup_window(_window: WindowHandle, _border_rgb: [u8; 3]) {}
+
+/// No-op — Linux desktop notifications are handled differently.
+pub fn tray_notify(_tray_window: isize, _title: &str, _text: &str) -> bool {
+    if let Ok(mut child) = Command::new("notify-send")
+        .args(["--app-name=CopyThat", _title, _text])
+        .spawn()
+    {
+        let _ = child.wait();
+        true
+    } else {
+        false
+    }
+}
+
+/// Show an error dialog.  Falls back to stderr if no display is available.
+pub fn error_box(title: &str, text: &str) {
+    let msg = format!("{title}: {text}");
+    // Try zenity first (GNOME), then kdialog (KDE), then stderr.
+    if Command::new("zenity")
+        .args(["--error", "--title", title, "--text", text])
+        .status()
+        .is_ok()
+    {
+        return;
+    }
+    if Command::new("kdialog")
+        .args(["--error", &msg])
+        .status()
+        .is_ok()
+    {
+        return;
+    }
+    eprintln!("{msg}");
+}
+
+/// Yes/No confirmation dialog.
+pub fn confirm(title: &str, text: &str) -> bool {
+    Command::new("zenity")
+        .args(["--question", "--title", title, "--text", text])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+// --------------------------------------------------------- single instance
+
+/// Holds a lockfile for the lifetime of the process.
+pub struct InstanceGuard {
+    _path: std::path::PathBuf,
+}
+
+impl Drop for InstanceGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self._path);
+    }
+}
+
+/// Acquire a file-based single instance lock. It lives in the per-user
+/// runtime dir so other users on the machine can run their own copy.
+pub fn acquire_single_instance() -> Option<InstanceGuard> {
+    let lock = match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(dir) => std::path::PathBuf::from(dir).join("copythat.lock"),
+        None => {
+            let user = std::env::var("USER").unwrap_or_default();
+            std::env::temp_dir().join(format!("copythat-{user}.lock"))
+        }
+    };
+    // Try to create exclusively.
+    use std::io::Write;
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&lock)
+    {
+        Ok(mut f) => {
+            let _ = write!(f, "{}", std::process::id());
+            Some(InstanceGuard { _path: lock })
+        }
+        Err(_) => {
+            // Check if the PID in the lock file is still alive.
+            if let Ok(contents) = std::fs::read_to_string(&lock) {
+                if let Ok(pid) = contents.trim().parse::<u32>() {
+                    let proc = Path::new("/proc").join(pid.to_string());
+                    if !proc.exists() {
+                        // Stale lock — remove and retry.
+                        let _ = std::fs::remove_file(&lock);
+                        if let Ok(mut f) = std::fs::OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .open(&lock)
+                        {
+                            let _ = write!(f, "{}", std::process::id());
+                            return Some(InstanceGuard { _path: lock });
+                        }
+                    }
+                }
+            }
+            None
+        }
+    }
+}
+
+// ---------------------------------------------------------- language
+
+/// The user's preferred UI languages from the LANGUAGE / LANG environment
+/// variables, as BCP-47-ish tags.
+pub fn preferred_ui_languages() -> Vec<String> {
+    // LANGUAGE is a colon-separated list (most preferred first).
+    if let Ok(langs) = std::env::var("LANGUAGE") {
+        let list: Vec<String> = langs
+            .split(':')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.replace('_', "-"))
+            .collect();
+        if !list.is_empty() {
+            return list;
+        }
+    }
+    // Fall back to LANG.
+    if let Ok(lang) = std::env::var("LANG") {
+        let code = lang.split('.').next().unwrap_or(&lang);
+        if !code.is_empty() && code != "C" && code != "POSIX" {
+            return vec![code.replace('_', "-")];
+        }
+    }
+    Vec::new()
+}
+
+// ---------------------------------------------------------- theme
+
+/// Linux: check for dark theme via the freedesktop portal or GTK settings.
+/// Falls back to dark (the safer default for a tray app).
+pub fn taskbar_is_light() -> bool {
+    // Try the freedesktop color-scheme setting.
+    if let Ok(output) = Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "color-scheme"])
+        .output()
+    {
+        let val = String::from_utf8_lossy(&output.stdout);
+        if val.contains("prefer-light") {
+            return true;
+        }
+        if val.contains("prefer-dark") {
+            return false;
+        }
+    }
+    // Try the GTK theme name as a heuristic.
+    if let Ok(output) = Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "gtk-theme"])
+        .output()
+    {
+        let val = String::from_utf8_lossy(&output.stdout).to_lowercase();
+        if val.contains("dark") {
+            return false;
+        }
+    }
+    false // default to dark
+}
+
+/// App light/dark theme on Linux.
+pub fn apps_use_light_theme() -> bool {
+    taskbar_is_light()
+}
+
+// ---------------------------------------------------------- start with login
+
+/// Autostart flag for Linux.
+pub const AUTOSTART_ARG: &str = "--autostart";
+
+/// The autostart file's `Exec=` value. When running from an AppImage the
+/// exe lives in a temporary mount, so the AppImage file itself is used.
+pub fn run_command(exe_path: &str) -> String {
+    let exe = std::env::var("APPIMAGE").unwrap_or_else(|_| exe_path.to_string());
+    format!("{} {AUTOSTART_ARG}", desktop_exec_quote(&exe))
+}
+
+/// Quote one `Exec=` argument per the Desktop Entry spec: inside double
+/// quotes `"` `` ` `` `$` `\` take a backslash, and the string-level escape
+/// doubles every backslash again; `%` is written `%%`.
+fn desktop_exec_quote(arg: &str) -> String {
+    let mut out = String::from("\"");
+    for c in arg.chars() {
+        match c {
+            '"' | '`' | '$' => {
+                out.push_str("\\\\");
+                out.push(c);
+            }
+            '\\' => out.push_str("\\\\\\\\"),
+            '%' => out.push_str("%%"),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn autostart_dir() -> Option<std::path::PathBuf> {
+    directories::BaseDirs::new().map(|b| b.config_dir().join("autostart"))
+}
+
+fn autostart_path() -> Option<std::path::PathBuf> {
+    autostart_dir().map(|d| d.join("copythat.desktop"))
+}
+
+/// Is CopyThat set to start at login?
+pub fn start_with_windows_enabled() -> std::io::Result<bool> {
+    Ok(start_with_windows_command()?.is_some())
+}
+
+/// The current autostart command, if set.
+pub fn start_with_windows_command() -> std::io::Result<Option<String>> {
+    let path = autostart_path()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no config dir"))?;
+    match std::fs::read_to_string(&path) {
+        Ok(contents) => {
+            for line in contents.lines() {
+                if let Some(exec) = line.strip_prefix("Exec=") {
+                    return Ok(Some(exec.to_string()));
+                }
+            }
+            Ok(None)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Add or remove the autostart .desktop file.
+pub fn set_start_with_windows(enable: bool, exe_path: &str) -> std::io::Result<()> {
+    let path = autostart_path()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no config dir"))?;
+    if enable {
+        if let Some(dir) = autostart_dir() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let desktop = format!(
+            "[Desktop Entry]\n\
+             Type=Application\n\
+             Name=CopyThat\n\
+             Comment=Clipboard history manager\n\
+             Exec={}\n\
+             Terminal=false\n\
+             StartupNotify=false\n\
+             X-GNOME-Autostart-enabled=true\n",
+            run_command(exe_path)
+        );
+        std::fs::write(&path, desktop)
+    } else {
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+}

@@ -3,7 +3,7 @@
 
 // Always a GUI program, in debug builds too: no console window that could be
 // closed by accident (closing it would end CopyThat). Logs go to the log file.
-#![windows_subsystem = "windows"]
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 use std::path::Path;
 use std::sync::Arc;
@@ -18,14 +18,18 @@ use copythat::app::{AppDeps, AppEvent, CopyThatApp, WINDOW_SIZE};
 use copythat::clipboard::{self, ClipEvent, WatcherCmd, WatcherShared};
 use copythat::hotkey::{Hotkeys, Slot};
 use copythat::images;
+use copythat::platform::{self as win32, WindowHandle};
 use copythat::settings::CaptureMode;
 use copythat::store::{self, LoadOutcome, Store};
 use copythat::theme;
 use copythat::tray::{self, Tray};
-use copythat::win32::{self, WindowHandle};
 
 fn main() {
-    let Some(data_dir) = dev_data_dir().or_else(store::default_data_dir) else {
+    copythat::updater::cleanup_old_exe();
+    let Some(data_dir) = dev_data_dir()
+        .or_else(store::read_data_location)
+        .or_else(store::default_data_dir)
+    else {
         win32::error_box("CopyThat", "Cannot determine the %APPDATA% folder.");
         std::process::exit(1);
     };
@@ -122,9 +126,33 @@ fn main() {
             let (watcher_tx, watcher_rx) = mpsc::channel::<WatcherCmd>();
 
             // Our own window handle, for positioning the popup.
-            let own_window = match cc.window_handle().map(|h| h.as_raw()) {
-                Ok(RawWindowHandle::Win32(h)) => WindowHandle::from_raw(h.hwnd.get()),
-                _ => None,
+            let own_window = {
+                #[cfg(target_os = "windows")]
+                {
+                    match cc.window_handle().map(|h| h.as_raw()) {
+                        Ok(RawWindowHandle::Win32(h)) => WindowHandle::from_raw(h.hwnd.get()),
+                        _ => None,
+                    }
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    match cc.window_handle().map(|h| h.as_raw()) {
+                        Ok(RawWindowHandle::Xlib(h)) => WindowHandle::from_raw(h.window as isize),
+                        Ok(RawWindowHandle::Xcb(h)) => {
+                            WindowHandle::from_raw(h.window.get() as isize)
+                        }
+                        _ => None,
+                    }
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    match cc.window_handle().map(|h| h.as_raw()) {
+                        Ok(RawWindowHandle::AppKit(h)) => {
+                            WindowHandle::from_raw(h.ns_view.as_ptr() as isize)
+                        }
+                        _ => None,
+                    }
+                }
             };
 
             // Look: the BreysonLabs "Showcase" style in the Windows app mode
@@ -136,6 +164,16 @@ fn main() {
             theme::apply(&ctx);
             if let Some(own) = own_window {
                 win32::style_popup_window(own, theme::rgb(theme::p().border_strong));
+            }
+
+            // OCR background worker.
+            let (ocr_task_tx, ocr_task_rx) = mpsc::channel::<copythat::ocr::OcrTask>();
+            let (ocr_result_tx, ocr_result_rx) = mpsc::channel::<copythat::ocr::OcrResult>();
+            {
+                let ctx = ctx.clone();
+                copythat::ocr::spawn_ocr_worker(ocr_task_rx, ocr_result_tx, move || {
+                    ctx.request_repaint();
+                });
             }
 
             // Clipboard watcher thread (F1, F2, F3).
@@ -192,6 +230,23 @@ fn main() {
             let tray = match Tray::new(store.settings.capture_mode, light_taskbar) {
                 Ok(t) => {
                     spawn_theme_watcher(light_taskbar, light_apps, events_tx.clone(), ctx.clone());
+                    // Left-click on the tray icon opens the popup.
+                    {
+                        let tx = events_tx.clone();
+                        let ctx = ctx.clone();
+                        tray_icon::TrayIconEvent::set_event_handler(Some(move |event| {
+                            if let tray_icon::TrayIconEvent::Click {
+                                button: tray_icon::MouseButton::Left,
+                                button_state: tray_icon::MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                let foreground = win32::foreground_window();
+                                let _ = tx.send(AppEvent::TrayClick { foreground });
+                                ctx.request_repaint();
+                            }
+                        }));
+                    }
                     let tx = events_tx.clone();
                     let ctx = ctx.clone();
                     MenuEvent::set_event_handler(Some(Arc::new(move |event| {
@@ -227,6 +282,8 @@ fn main() {
                 hotkeys,
                 hotkey_errors,
                 tray,
+                ocr_tx: ocr_task_tx,
+                ocr_rx: ocr_result_rx,
             })))
         }),
     );

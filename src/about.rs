@@ -3,8 +3,9 @@
 
 use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke};
 
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::theme;
+use crate::updater;
 
 pub const APP_NAME: &str = "CopyThat";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -13,11 +14,25 @@ pub const TAGLINE: &str = "A product of BreysonLabs";
 pub const WEBSITE: &str = "https://breysonlabs.in";
 
 /// Holds the logo texture once it has been uploaded.
-#[derive(Default)]
 pub struct About {
     pub open: bool,
+    pub update_state: updater::SharedState,
     logo: Option<(bool, egui::TextureHandle)>,
     error: Option<String>,
+    /// "Update now" sent the user to the download page (no self-update here).
+    manual_update: bool,
+}
+
+impl Default for About {
+    fn default() -> Self {
+        Self {
+            open: false,
+            update_state: updater::new_state(),
+            logo: None,
+            error: None,
+            manual_update: false,
+        }
+    }
 }
 
 impl About {
@@ -74,11 +89,78 @@ impl About {
                         )
                         .on_hover_text(t("Open in your browser"));
                     if link.clicked() {
-                        self.error = crate::win32::shell_open(WEBSITE).err();
+                        self.error = crate::platform::shell_open(WEBSITE).err();
                     }
                     if let Some(e) = &self.error {
                         ui.colored_label(c.err, e);
                     }
+
+                    // Update section
+                    ui.add_space(8.0);
+                    let us = self.update_state.lock().unwrap().clone();
+                    if us.done {
+                        ui.colored_label(
+                            c.accent_text,
+                            t("Update installed. Restart CopyThat to use the new version."),
+                        );
+                    } else if us.downloading {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(t("Downloading update…"));
+                        });
+                    } else if let Some(ref info) = us.available {
+                        ui.colored_label(
+                            c.accent_text,
+                            tf("New version available: v{0}", &[&info.version]),
+                        );
+                        let update_btn = theme::primary_button(t("Update now"))
+                            .min_size(egui::vec2(ui.available_width(), 36.0));
+                        if ui.add(update_btn).clicked() {
+                            if updater::SELF_UPDATE {
+                                updater::download_and_replace(
+                                    self.update_state.clone(),
+                                    ui.ctx().clone(),
+                                );
+                            } else {
+                                self.error =
+                                    crate::platform::shell_open(&updater::releases_page()).err();
+                                self.manual_update = true;
+                            }
+                        }
+                        if self.manual_update {
+                            ui.label(t(
+                                "Automatic updates are not available on Linux yet. The download page has been opened in your browser.",
+                            ));
+                        }
+                    } else if us.checking {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(t("Checking for updates…"));
+                        });
+                    } else if us.up_to_date {
+                        ui.colored_label(c.accent_text, t("You are on the latest version."));
+                        let check_btn = theme::secondary_button(t("Check for updates"))
+                            .min_size(egui::vec2(ui.available_width(), 36.0));
+                        if ui.add(check_btn).clicked() {
+                            updater::check_in_background(
+                                self.update_state.clone(),
+                                ui.ctx().clone(),
+                            );
+                        }
+                    } else {
+                        let check_btn = theme::secondary_button(t("Check for updates"))
+                            .min_size(egui::vec2(ui.available_width(), 36.0));
+                        if ui.add(check_btn).clicked() {
+                            updater::check_in_background(
+                                self.update_state.clone(),
+                                ui.ctx().clone(),
+                            );
+                        }
+                    }
+                    if let Some(ref e) = us.error {
+                        ui.colored_label(c.err, e);
+                    }
+
                     ui.add_space(14.0);
                     let close_btn = theme::primary_button(t("Close"))
                         .min_size(egui::vec2(ui.available_width(), 36.0));

@@ -1,24 +1,23 @@
 //! The CopyThat logo (F9.3), embedded at compile time.
 //!
-//! The PNGs in `assets/` are generated from `assets/icon-source.svg` by
-//! `tools/icon-gen` (transparent background). To change the logo, replace the
-//! SVG and rerun the tool; see the README.
+//! The PNGs and the .ico in `assets/` are generated from `assets/logo.png`
+//! by `tools/icon-gen`. To change the logo, replace `logo.png` and run
+//! (from `tools/icon-gen`): `cargo run --release -- ../../assets/logo.png ../../assets`
 
-/// 256×256 outlined logo (thin light outline) for the window icon, which
-/// Windows shows on dark and light surfaces (Alt+Tab).
-pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon-outlined.png");
-/// 256×256 logo exactly as designed (navy), for the light popup and About.
-pub const LOGO_PNG: &[u8] = include_bytes!("../assets/icon.png");
-/// 32×32 tray icon for a dark taskbar: navy parts recoloured near-white.
+/// 256×256 logo in its own colours, for the window icon (Alt+Tab).
+pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+/// 256×256 solid black logo, for the light popup and About.
+pub const LOGO_BLACK_PNG: &[u8] = include_bytes!("../assets/logo-black.png");
+/// 256×256 solid white logo, for the dark popup and About.
+pub const LOGO_WHITE_PNG: &[u8] = include_bytes!("../assets/logo-white.png");
+/// 32×32 solid white tray icon, for a dark taskbar.
 pub const TRAY_LIGHT_PNG: &[u8] = include_bytes!("../assets/tray-light.png");
-/// 32×32 tray icon for a light taskbar: the navy original.
+/// 32×32 solid black tray icon, for a light taskbar.
 pub const TRAY_DARK_PNG: &[u8] = include_bytes!("../assets/tray-dark.png");
 
-/// In-app logo (popup header, About): the navy original on the light
-/// popup, the outlined version on the dark one, where plain navy would
-/// barely show.
+/// In-app logo (popup header, About): white in dark mode, black in light.
 pub fn logo_png(dark: bool) -> &'static [u8] {
-    if dark { ICON_PNG } else { LOGO_PNG }
+    if dark { LOGO_WHITE_PNG } else { LOGO_BLACK_PNG }
 }
 
 /// Tray icon bytes for the current taskbar theme (F9.3): light icon on a
@@ -77,7 +76,8 @@ mod tests {
     fn embedded_icons_decode_with_transparency() {
         for (png, size) in [
             (ICON_PNG, 256),
-            (LOGO_PNG, 256),
+            (LOGO_BLACK_PNG, 256),
+            (LOGO_WHITE_PNG, 256),
             (TRAY_LIGHT_PNG, 32),
             (TRAY_DARK_PNG, 32),
         ] {

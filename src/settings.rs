@@ -13,12 +13,12 @@ pub const LANGUAGE_AUTO: &str = "auto";
 pub const DEFAULT_CAPTURE_HOTKEY: &str = "Ctrl+Shift+C";
 pub const MIN_MAX_ENTRIES: usize = 20;
 pub const MAX_MAX_ENTRIES: usize = 1000;
-pub const DEFAULT_MAX_ENTRIES: usize = 200;
+pub const DEFAULT_MAX_ENTRIES: usize = 500;
 /// `max_entries` / `max_storage_mb` value meaning "no limit".
 pub const UNLIMITED: u64 = 0;
-pub const DEFAULT_MAX_STORAGE_MB: u64 = 500;
+pub const DEFAULT_MAX_STORAGE_MB: u64 = 1024;
 pub const MAX_MAX_STORAGE_MB: u64 = 1_000_000;
-pub const DEFAULT_MAX_IMAGE_MB: u64 = 10;
+pub const DEFAULT_MAX_IMAGE_MB: u64 = 200;
 pub const MIN_MAX_IMAGE_MB: u64 = 1;
 pub const MAX_MAX_IMAGE_MB: u64 = 200;
 
@@ -76,6 +76,8 @@ pub struct Settings {
     /// 0 = unlimited. Counts text bytes plus image PNG bytes.
     pub max_storage_mb: u64,
     pub capture_images: bool,
+    /// Run OCR on captured images so they are searchable by text content.
+    pub ocr_enabled: bool,
     /// Per-image limit on the encoded PNG size.
     pub max_image_mb: u64,
     /// User colour for primary buttons and selections, "#RRGGBB"; None =
@@ -85,6 +87,9 @@ pub struct Settings {
     pub secondary_color: Option<String>,
     /// "auto" (follow the Windows display language) or a language code.
     pub language: String,
+    /// Custom data directory path. None = default (%APPDATA%\CopyThat).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_dir: Option<String>,
 }
 
 impl Default for Settings {
@@ -92,18 +97,18 @@ impl Default for Settings {
         Self {
             hotkey: DEFAULT_HOTKEY.to_string(),
             capture_hotkey: DEFAULT_CAPTURE_HOTKEY.to_string(),
-            auto_paste: false,
+            auto_paste: true,
             capture_mode: CaptureMode::Always,
             resume_capture_mode: CaptureMode::Always,
             max_entries: DEFAULT_MAX_ENTRIES,
             max_storage_mb: DEFAULT_MAX_STORAGE_MB,
-            // Off by default: screenshots can hold private content and use
-            // far more disk than text (see features.md, F2).
-            capture_images: false,
+            capture_images: true,
+            ocr_enabled: true,
             max_image_mb: DEFAULT_MAX_IMAGE_MB,
             primary_color: None,
             secondary_color: None,
             language: LANGUAGE_AUTO.to_string(),
+            data_dir: None,
         }
     }
 }
@@ -202,6 +207,7 @@ pub enum SettingsAction {
     SetMaxEntries(usize),
     SetMaxStorageMb(u64),
     SetCaptureImages(bool),
+    SetOcrEnabled(bool),
     SetMaxImageMb(u64),
     SetStartWithWindows(bool),
     ClearUnpinned,
@@ -211,6 +217,10 @@ pub enum SettingsAction {
     SetSecondaryColor(Option<[u8; 3]>),
     /// "auto" or a language code.
     SetLanguage(String),
+    /// Custom data directory. None = reset to default (%APPDATA%\CopyThat).
+    SetDataDir(Option<String>),
+    /// Delete a file from the images directory by name.
+    DeleteStorageFile(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -270,6 +280,62 @@ pub struct SettingsPanel {
     pub popup_status: Option<Result<String, String>>,
     pub capture_status: Option<Result<String, String>>,
     pub confirm_clear: bool,
+    pub data_dir_input: String,
+    pub data_dir_status: Option<Result<String, String>>,
+    preview: Option<StoragePreview>,
+}
+
+/// Text files larger than this are cut off in the preview; egui re-lays out
+/// the whole text every frame.
+const PREVIEW_TEXT_LIMIT: usize = 256 * 1024;
+const MIN_ZOOM: f32 = 0.05;
+const MAX_ZOOM: f32 = 8.0;
+
+enum PreviewBody {
+    Image(egui::TextureHandle),
+    Text(String),
+}
+
+/// A storage file opened full-window from the Storage page.
+struct StoragePreview {
+    name: String,
+    info: String,
+    body: PreviewBody,
+    /// None = fit to the window.
+    zoom: Option<f32>,
+    /// Fit-to-window zoom from the last frame, for the percent label.
+    fit: f32,
+    deletable: bool,
+}
+
+#[derive(Clone, Copy)]
+enum ZoomCmd {
+    In,
+    Out,
+    Actual,
+    Fit,
+}
+
+/// Upload a full image, downscaled if the GPU cannot hold it in one texture.
+fn preview_texture(ctx: &egui::Context, name: &str, img: image::RgbaImage) -> egui::TextureHandle {
+    let max = ctx.input(|i| i.max_texture_side) as u32;
+    let img = if img.width() > max || img.height() > max {
+        let s = max as f32 / img.width().max(img.height()) as f32;
+        let w = ((img.width() as f32 * s) as u32).max(1);
+        let h = ((img.height() as f32 * s) as u32).max(1);
+        image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let color = egui::ColorImage::from_rgba_unmultiplied(
+        [img.width() as usize, img.height() as usize],
+        img.as_raw(),
+    );
+    ctx.load_texture(
+        format!("storage-preview-{name}"),
+        color,
+        egui::TextureOptions::LINEAR,
+    )
 }
 
 /// Inputs the panel shows but does not own.
@@ -281,6 +347,12 @@ pub struct PanelData<'a> {
     pub entry_count: usize,
     /// Language Windows asks for (shown as "Automatic (…)").
     pub system_language: crate::i18n::Lang,
+    /// Total bytes on disk (history.json + images). Only set on the Storage page.
+    pub disk_usage: Option<u64>,
+    /// Top N largest files for the storage details section. Only set on the Storage page.
+    pub large_files: Option<Vec<crate::store::StorageFileInfo>>,
+    /// The store's images folder; previews read from here.
+    pub images_dir: &'a std::path::Path,
 }
 
 /// Segmented-control labels for Capture Mode (translated at runtime).
@@ -293,6 +365,7 @@ impl SettingsPanel {
         Self {
             popup_input: settings.hotkey.clone(),
             capture_input: settings.capture_hotkey.clone(),
+            data_dir_input: settings.data_dir.clone().unwrap_or_default(),
             ..Default::default()
         }
     }
@@ -345,7 +418,230 @@ impl SettingsPanel {
                     });
             });
         });
+        self.preview_window(ui.ctx(), &mut actions);
         actions
+    }
+
+    pub fn preview_open(&self) -> bool {
+        self.preview.is_some()
+    }
+
+    fn open_preview(
+        &mut self,
+        ctx: &egui::Context,
+        f: &crate::store::StorageFileInfo,
+        images_dir: &std::path::Path,
+    ) {
+        let size = crate::store::format_bytes(f.bytes);
+        let info = match f.dimensions {
+            Some([w, h]) => format!("{w}×{h} · {size}"),
+            None => size,
+        };
+        let body = if f.name.ends_with(".png") {
+            match crate::images::load_rgba(images_dir, &f.name) {
+                Ok(img) => PreviewBody::Image(preview_texture(ctx, &f.name, img)),
+                Err(e) => {
+                    tracing::warn!("cannot open {} for preview: {e}", f.name);
+                    return;
+                }
+            }
+        } else {
+            let path = images_dir.parent().unwrap_or(images_dir).join(&f.name);
+            match std::fs::read(&path) {
+                Ok(bytes) => {
+                    let cut = bytes.len().min(PREVIEW_TEXT_LIMIT);
+                    let mut text = String::from_utf8_lossy(&bytes[..cut]).into_owned();
+                    if cut < bytes.len() {
+                        text.push_str("\n…");
+                    }
+                    PreviewBody::Text(text)
+                }
+                Err(e) => {
+                    tracing::warn!("cannot open {} for preview: {e}", path.display());
+                    return;
+                }
+            }
+        };
+        self.preview = Some(StoragePreview {
+            name: f.name.clone(),
+            info,
+            body,
+            zoom: None,
+            fit: 1.0,
+            deletable: f.name != crate::store::HISTORY_FILE,
+        });
+    }
+
+    pub fn close_preview(&mut self) {
+        self.preview = None;
+    }
+
+    /// Separate OS window: zoomable image or read-only text, with Delete/Close.
+    /// It stays on top because the popup it opens from is always on top.
+    fn preview_window(&mut self, ctx: &egui::Context, out: &mut Vec<SettingsAction>) {
+        let Some(p) = &mut self.preview else {
+            return;
+        };
+        let c = theme::p();
+        let monitor = ctx
+            .input(|i| i.viewport().monitor_size)
+            .unwrap_or(egui::vec2(1280.0, 800.0));
+        let size = monitor * 0.8;
+        let builder = egui::ViewportBuilder::default()
+            .with_title(format!("CopyThat — {}", p.name))
+            .with_inner_size(size)
+            .with_position(((monitor - size) * 0.5).to_pos2())
+            .with_min_inner_size(egui::vec2(420.0, 300.0))
+            .with_always_on_top();
+        let mut close = false;
+        let mut delete = false;
+        let mut zoom_cmd = None;
+        ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("copythat-storage-preview"),
+            builder,
+            |ui, _class| {
+                if ui.input(|i| i.viewport().close_requested())
+                    || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                {
+                    close = true;
+                }
+                egui::Frame::new()
+                    .fill(c.surface)
+                    .inner_margin(egui::Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_min_size(ui.available_size());
+
+                        // ---- header: name, info, actions
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.set_max_width((ui.available_width() - 260.0).max(80.0));
+                                let name = truncate_to_width(&p.name, ui.available_width(), 13.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(name)
+                                            .font(theme::regular(13.0))
+                                            .color(c.text),
+                                    )
+                                    .selectable(false),
+                                );
+                                theme::muted(ui, p.info.clone());
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.add(theme::secondary_button(t("Close"))).clicked() {
+                                        close = true;
+                                    }
+                                    if p.deletable
+                                        && ui.add(theme::danger_button(t("Delete"))).clicked()
+                                    {
+                                        delete = true;
+                                    }
+                                    if matches!(p.body, PreviewBody::Image(_)) {
+                                        ui.add_space(12.0);
+                                        let small = |s: &str| {
+                                            theme::secondary_button(s)
+                                                .min_size(egui::vec2(30.0, 26.0))
+                                        };
+                                        if ui.add(small("+")).clicked() {
+                                            zoom_cmd = Some(ZoomCmd::In);
+                                        }
+                                        let pct = p.zoom.unwrap_or(p.fit) * 100.0;
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(format!("{pct:.0}%"))
+                                                    .font(theme::regular(12.0))
+                                                    .color(c.text_muted),
+                                            )
+                                            .selectable(false),
+                                        );
+                                        if ui.add(small("−")).clicked() {
+                                            zoom_cmd = Some(ZoomCmd::Out);
+                                        }
+                                        if ui.add(small("1:1")).clicked() {
+                                            zoom_cmd = Some(ZoomCmd::Actual);
+                                        }
+                                        if ui.add(small(t("Fit"))).clicked() {
+                                            zoom_cmd = Some(ZoomCmd::Fit);
+                                        }
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(8.0);
+
+                        // ---- body
+                        match &p.body {
+                            PreviewBody::Image(tex) => {
+                                let avail = ui.available_size();
+                                let tex_size = tex.size_vec2();
+                                p.fit = (avail.x / tex_size.x).min(avail.y / tex_size.y).min(1.0);
+                                let current = p.zoom.unwrap_or(p.fit);
+                                match zoom_cmd {
+                                    Some(ZoomCmd::In) => {
+                                        p.zoom = Some((current * 1.25).min(MAX_ZOOM))
+                                    }
+                                    Some(ZoomCmd::Out) => {
+                                        p.zoom = Some((current / 1.25).max(MIN_ZOOM))
+                                    }
+                                    Some(ZoomCmd::Actual) => p.zoom = Some(1.0),
+                                    Some(ZoomCmd::Fit) => p.zoom = None,
+                                    None => {}
+                                }
+                                let zoom = p.zoom.unwrap_or(p.fit);
+                                let area = egui::ScrollArea::both()
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        let size = tex_size * zoom;
+                                        // Center the image when it is smaller than the view.
+                                        let pad = ((avail - size) * 0.5).max(egui::Vec2::ZERO);
+                                        ui.add_space(pad.y);
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(pad.x);
+                                            ui.add(
+                                                egui::Image::from_texture(tex)
+                                                    .fit_to_exact_size(size),
+                                            );
+                                        });
+                                    });
+                                // Ctrl+wheel / pinch zooms while over the image.
+                                let hovered = ui.rect_contains_pointer(area.inner_rect);
+                                let factor = ui.input(|i| i.zoom_delta());
+                                if hovered && factor != 1.0 {
+                                    p.zoom = Some((zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM));
+                                }
+                            }
+                            PreviewBody::Text(text) => {
+                                egui::Frame::new()
+                                    .fill(c.card)
+                                    .corner_radius(egui::CornerRadius::same(8))
+                                    .inner_margin(egui::Margin::same(8))
+                                    .show(ui, |ui| {
+                                        egui::ScrollArea::both().auto_shrink([false, false]).show(
+                                            ui,
+                                            |ui| {
+                                                let mut view: &str = text;
+                                                ui.add(
+                                                    egui::TextEdit::multiline(&mut view)
+                                                        .font(egui::TextStyle::Monospace)
+                                                        .desired_width(f32::INFINITY)
+                                                        .frame(egui::Frame::NONE),
+                                                );
+                                            },
+                                        );
+                                    });
+                            }
+                        }
+                    });
+            },
+        );
+        if delete {
+            out.push(SettingsAction::DeleteStorageFile(p.name.clone()));
+            close = true;
+        }
+        if close {
+            self.preview = None;
+        }
     }
 
     // ------------------------------------------------------------ pages
@@ -366,6 +662,17 @@ impl SettingsPanel {
         if theme::toggle_row(ui, t("Capture Images"), None, &mut images) {
             out.push(SettingsAction::SetCaptureImages(images));
         }
+        ui.add_enabled_ui(s.capture_images, |ui| {
+            let mut ocr = s.ocr_enabled;
+            if theme::toggle_row(
+                ui,
+                t("OCR (Text Search in Images)"),
+                Some(t("Extract text from screenshots for search")),
+                &mut ocr,
+            ) {
+                out.push(SettingsAction::SetOcrEnabled(ocr));
+            }
+        });
         match d.start_with_windows {
             Some(mut on) => {
                 if theme::toggle_row(
@@ -469,6 +776,114 @@ impl SettingsPanel {
                 &[&crate::store::format_bytes(d.storage_used), &d.entry_count],
             ),
         );
+
+        // ---- Storage Details
+        ui.add_space(6.0);
+        theme::hairline(ui);
+        ui.add_space(6.0);
+        theme::section_title(ui, t("Storage Details"));
+        if let Some(usage) = d.disk_usage {
+            let c = theme::p();
+            egui::Frame::new()
+                .fill(c.accent_soft)
+                .stroke(egui::Stroke::new(1.0, c.accent.gamma_multiply(0.45)))
+                .corner_radius(egui::CornerRadius::same(theme::PILL))
+                .inner_margin(egui::Margin::symmetric(12, 5))
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(tf(
+                                "Disk usage: {0}",
+                                &[&crate::store::format_bytes(usage)],
+                            ))
+                            .font(theme::semibold(12.5))
+                            .color(c.accent_text),
+                        )
+                        .selectable(false),
+                    );
+                });
+        }
+        if let Some(ref files) = d.large_files
+            && !files.is_empty()
+        {
+            ui.add_space(4.0);
+            theme::muted(ui, t("Largest files:"));
+            ui.add_space(4.0);
+            let c = theme::p();
+            for f in files {
+                let size = crate::store::format_bytes(f.bytes);
+                let dims = if let Some([w, h]) = f.dimensions {
+                    format!("{w}×{h}, ")
+                } else {
+                    String::new()
+                };
+                let is_deletable = f.name != crate::store::HISTORY_FILE;
+                let mut open = false;
+
+                egui::Frame::new()
+                    .fill(c.card)
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let left = ui.vertical(|ui| {
+                                let w =
+                                    ui.available_width() - if is_deletable { 64.0 } else { 0.0 };
+                                ui.set_min_width(w);
+                                ui.set_max_width(w);
+                                let name = truncate_to_width(&f.name, w, 12.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(name)
+                                            .font(theme::regular(12.0))
+                                            .color(c.text),
+                                    )
+                                    .selectable(false),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(format!("{dims}{size}"))
+                                            .font(theme::regular(11.0))
+                                            .color(c.text_muted),
+                                    )
+                                    .selectable(false),
+                                );
+                            });
+                            // Registered after the labels, so it sits on top of them;
+                            // it does not cover the Delete button.
+                            let hit = ui
+                                .interact(
+                                    left.response.rect,
+                                    ui.scope_id().with(("storage-row", &f.name)),
+                                    egui::Sense::click(),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(t("Click to preview"));
+                            open = hit.clicked();
+                            if is_deletable {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let del = theme::danger_button(t("Delete"))
+                                            .min_size(egui::vec2(52.0, 26.0));
+                                        if ui.add(del).clicked() {
+                                            out.push(SettingsAction::DeleteStorageFile(
+                                                f.name.clone(),
+                                            ));
+                                        }
+                                    },
+                                );
+                            }
+                        });
+                    });
+                if open {
+                    self.open_preview(ui.ctx(), f, d.images_dir);
+                }
+
+                ui.add_space(2.0);
+            }
+        }
+
         ui.add_space(6.0);
         theme::hairline(ui);
         ui.add_space(6.0);
@@ -499,6 +914,60 @@ impl SettingsPanel {
                     out.push(SettingsAction::OpenDataFolder);
                 }
             });
+        }
+
+        // ---- Data Location
+        ui.add_space(6.0);
+        theme::hairline(ui);
+        ui.add_space(6.0);
+        theme::section_title(ui, t("Data Location"));
+        let default_path = crate::store::default_data_dir()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if s.data_dir.is_some() {
+            theme::muted(ui, tf("Default: {0}", &[&default_path]));
+        } else {
+            theme::muted(ui, tf("Current: {0}", &[&default_path]));
+        }
+        theme::muted(ui, t("Leave empty to use the default location."));
+
+        let row_w = ui.available_width();
+        ui.horizontal(|ui| {
+            let field_w = row_w - 80.0 - 8.0;
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut self.data_dir_input)
+                    .desired_width(field_w)
+                    .margin(egui::Margin::symmetric(8, 7))
+                    .hint_text(t("Custom folder path")),
+            );
+            let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let apply = theme::primary_button(t("Apply")).min_size(egui::vec2(72.0, 34.0));
+            if ui.add(apply).clicked() || enter {
+                let path = self.data_dir_input.trim().to_string();
+                if path.is_empty() {
+                    out.push(SettingsAction::SetDataDir(None));
+                } else {
+                    out.push(SettingsAction::SetDataDir(Some(path)));
+                }
+            }
+        });
+        if s.data_dir.is_some() {
+            if ui
+                .add(theme::secondary_button(t("Reset to default")))
+                .clicked()
+            {
+                self.data_dir_input.clear();
+                out.push(SettingsAction::SetDataDir(None));
+            }
+        }
+        match &self.data_dir_status {
+            Some(Ok(m)) => {
+                ui.colored_label(theme::p().accent_text, m);
+            }
+            Some(Err(m)) => {
+                ui.colored_label(theme::p().err, m);
+            }
+            None => {}
         }
     }
 
@@ -853,6 +1322,29 @@ fn limits_warning(ui: &mut egui::Ui, s: &Settings) {
         ui.add_space(4.0);
         theme::warning(ui, t);
     }
+}
+
+/// Truncate a string so it fits within approx `max_px` at the given font size.
+/// Uses a rough estimate of 0.6 × font_size per char (monospace-ish).
+fn truncate_to_width(s: &str, max_px: f32, font_size: f32) -> String {
+    let char_w = font_size * 0.55;
+    let max_chars = (max_px / char_w).floor() as usize;
+    if s.len() <= max_chars || max_chars < 8 {
+        return s.to_string();
+    }
+    // Show start...end so the extension and hash tail are visible.
+    let tail = max_chars / 3;
+    let head = max_chars - tail - 3;
+    let start: String = s.chars().take(head).collect();
+    let end: String = s
+        .chars()
+        .rev()
+        .take(tail)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    format!("{start}...{end}")
 }
 
 #[cfg(test)]

@@ -2,7 +2,8 @@
 //! popup lifecycle, and applying UI / settings actions. Rendering lives in
 //! `popup_ui.rs`.
 
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -16,12 +17,14 @@ use crate::clipboard::{self, Captured, ClipEvent, WatcherCmd, WatcherShared};
 use crate::hotkey::{self, Hotkeys, Slot};
 use crate::i18n::{t, tf};
 use crate::images;
+use crate::ocr;
 use crate::paste;
+use crate::platform::{self as win32, WindowHandle};
 use crate::popup_ui::{PopupData, PopupUi, UiAction, View};
 use crate::settings::{CaptureMode, SettingsAction, SettingsPanel};
-use crate::store::{EntryKind, Source, Store};
+use crate::store::{AddOutcome, EntryKind, Source, Store};
 use crate::tray::{Tray, TrayCommand};
-use crate::win32::{self, WindowHandle};
+use crate::updater;
 
 pub const WINDOW_SIZE: [f32; 2] = [520.0, 600.0];
 const FOCUS_TIMEOUT: Duration = Duration::from_millis(300);
@@ -45,6 +48,10 @@ pub enum AppEvent {
     AppTheme {
         light: bool,
     },
+    /// The tray icon was left-clicked.
+    TrayClick {
+        foreground: Option<WindowHandle>,
+    },
 }
 
 /// Everything the app needs, built in `main`.
@@ -60,11 +67,15 @@ pub struct AppDeps {
     /// Startup registration errors, per slot.
     pub hotkey_errors: Vec<(Slot, String)>,
     pub tray: Option<Tray>,
+    pub ocr_tx: Sender<ocr::OcrTask>,
+    pub ocr_rx: Receiver<ocr::OcrResult>,
 }
 
 pub struct CopyThatApp {
     store: Store,
     data_dir: PathBuf,
+    /// Logs stay in the folder used at startup, even after a data move.
+    logs_dir: PathBuf,
     shared: Arc<WatcherShared>,
     clip_rx: Receiver<ClipEvent>,
     watcher_tx: Sender<WatcherCmd>,
@@ -78,6 +89,7 @@ pub struct CopyThatApp {
     visible: bool,
     prev_window: Option<WindowHandle>,
     seen_focus: bool,
+    preview_was_open: bool,
     /// Set while the popup is waiting to receive keyboard focus.
     focus_requested_at: Option<Instant>,
     /// Extra wake-ups right after startup (see `enforce_hidden`).
@@ -87,6 +99,10 @@ pub struct CopyThatApp {
     /// Debug builds only: `COPYTHAT_DEV_OPEN` opens the popup on a page at
     /// start, so screens can be checked without clicking.
     dev_open: Option<String>,
+    update_state: updater::SharedState,
+    ocr_tx: Sender<ocr::OcrTask>,
+    ocr_rx: Receiver<ocr::OcrResult>,
+    pub ocr_pending: HashSet<Uuid>,
 }
 
 impl CopyThatApp {
@@ -102,8 +118,12 @@ impl CopyThatApp {
                 None
             }
         };
-        Self {
+        let update_state = updater::new_state();
+        let mut ui = PopupUi::new(panel);
+        ui.about.update_state = update_state.clone();
+        let mut app = Self {
             store: deps.store,
+            logs_dir: deps.data_dir.join("logs"),
             data_dir: deps.data_dir,
             shared: deps.shared,
             clip_rx: deps.clip_rx,
@@ -113,10 +133,11 @@ impl CopyThatApp {
             hotkeys: deps.hotkeys,
             tray: deps.tray,
             start_with_windows,
-            ui: PopupUi::new(panel),
+            ui,
             visible: false,
             prev_window: None,
             seen_focus: false,
+            preview_was_open: false,
             focus_requested_at: None,
             startup_checks: 10,
             system_languages: win32::preferred_ui_languages(),
@@ -125,7 +146,51 @@ impl CopyThatApp {
             } else {
                 None
             },
+            update_state,
+            ocr_tx: deps.ocr_tx,
+            ocr_rx: deps.ocr_rx,
+            ocr_pending: HashSet::new(),
+        };
+        app.queue_ocr_backfill();
+        app
+    }
+
+    /// Queue OCR for existing image entries that don't have OCR text yet.
+    fn queue_ocr_backfill(&mut self) {
+        let ids: Vec<Uuid> = self.store.entries.iter().map(|e| e.id).collect();
+        for id in ids {
+            self.queue_ocr(id);
         }
+    }
+
+    /// Send an image entry to the OCR worker unless OCR is off, it already
+    /// has a result (`Some("")` means "no text"), or it is already queued.
+    fn queue_ocr(&mut self, id: Uuid) {
+        if !self.store.settings.ocr_enabled || !self.store.settings.capture_images {
+            return;
+        }
+        let Some(entry) = self.store.entries.iter().find(|e| e.id == id) else {
+            return;
+        };
+        if entry.kind != EntryKind::Image
+            || entry.ocr_text.is_some()
+            || self.ocr_pending.contains(&id)
+        {
+            return;
+        }
+        let Some(file) = &entry.image_file else {
+            return;
+        };
+        let path = self.store.images_dir().join(file);
+        if !path.exists() {
+            return;
+        }
+        tracing::info!("queuing OCR for {id}");
+        self.ocr_pending.insert(id);
+        let _ = self.ocr_tx.send(ocr::OcrTask {
+            entry_id: id,
+            image_path: path,
+        });
     }
 
     // --------------------------------------------------------- window
@@ -156,7 +221,16 @@ impl CopyThatApp {
             && let Some(own) = self.own_window
             && !win32::center_on_cursor_monitor(own)
         {
-            tracing::debug!("could not center popup on cursor monitor");
+            // Fall back to the middle of the current monitor; the window
+            // starts far off-screen, so it must be moved somewhere.
+            let (monitor, size) = ctx.input(|i| {
+                let v = i.viewport();
+                (v.monitor_size, v.outer_rect.map(|r| r.size()))
+            });
+            if let (Some(monitor), Some(size)) = (monitor, size) {
+                let pos = ((monitor - size) * 0.5).max(egui::Vec2::ZERO);
+                ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos.to_pos2()));
+            }
         }
         self.ui.on_open(view);
         self.seen_focus = false;
@@ -196,6 +270,7 @@ impl CopyThatApp {
         if self.visible {
             self.visible = false;
             self.ui.about.open = false;
+            self.ui.settings_panel.close_preview();
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
         }
     }
@@ -213,6 +288,15 @@ impl CopyThatApp {
     fn drain_events(&mut self, ctx: &egui::Context) {
         while let Ok(ev) = self.clip_rx.try_recv() {
             self.on_clip_event(ev);
+        }
+        while let Ok(result) = self.ocr_rx.try_recv() {
+            self.ocr_pending.remove(&result.entry_id);
+            // A failure stays unrecorded so the next start retries it; an
+            // empty result is stored so text-free images are not re-read.
+            if let Some(text) = result.text {
+                tracing::info!("OCR result for {}: {} chars", result.entry_id, text.len());
+                self.store.set_ocr_text(result.entry_id, text);
+            }
         }
         while let Ok(ev) = self.events_rx.try_recv() {
             match ev {
@@ -252,6 +336,13 @@ impl CopyThatApp {
                         self.handle_tray(ctx, cmd);
                     }
                 }
+                AppEvent::TrayClick { foreground } => {
+                    if self.visible {
+                        self.dismiss(ctx);
+                    } else {
+                        self.show_popup(ctx, foreground, View::List);
+                    }
+                }
             }
         }
     }
@@ -259,7 +350,15 @@ impl CopyThatApp {
     fn on_clip_event(&mut self, ev: ClipEvent) {
         let outcome = match &ev.captured {
             Captured::Text(t) => Some(self.store.add_text(t, Source::Clipboard)),
-            Captured::Image(img) => Some(self.store.add_image(img)),
+            Captured::Image(img) => {
+                let out = self.store.add_image(img);
+                if matches!(out, AddOutcome::Added | AddOutcome::MovedToTop)
+                    && let Some(id) = self.store.entries.first().map(|e| e.id)
+                {
+                    self.queue_ocr(id);
+                }
+                Some(out)
+            }
             Captured::Nothing(_) => None,
         };
         tracing::debug!("clipboard event: {outcome:?}");
@@ -302,7 +401,7 @@ impl CopyThatApp {
                 }
             }
             TrayCommand::OpenDataFolder => self.open_folder(self.data_dir.clone()),
-            TrayCommand::OpenLogsFolder => self.open_folder(self.data_dir.join("logs")),
+            TrayCommand::OpenLogsFolder => self.open_folder(self.logs_dir.clone()),
             TrayCommand::Quit => self.quit(),
         }
     }
@@ -313,6 +412,110 @@ impl CopyThatApp {
             tracing::error!("cannot open {}: {e}", dir.display());
             self.ui.set_status(tf("Could not open folder: {0}", &[&e]));
         }
+    }
+
+    /// Move history and images to `dir` (None = the default folder) and keep
+    /// running from there; nothing needs a restart.
+    fn apply_data_dir(&mut self, dir: Option<String>) {
+        let old_dir = self.data_dir.clone();
+        let new_dir = match &dir {
+            Some(path) => {
+                let p = PathBuf::from(path);
+                if let Err(e) = std::fs::create_dir_all(&p) {
+                    let msg = tf("Cannot create folder: {0}", &[&e]);
+                    self.ui.settings_panel.data_dir_status = Some(Err(msg));
+                    return;
+                }
+                p
+            }
+            None => match crate::store::default_data_dir() {
+                Some(d) => d,
+                None => return,
+            },
+        };
+
+        if new_dir == old_dir {
+            self.ui.settings_panel.data_dir_status =
+                Some(Err(t("That is already the current location.").to_string()));
+            return;
+        }
+
+        if new_dir.starts_with(old_dir.join(crate::images::IMAGES_DIR)) {
+            let msg = tf(
+                "Could not move data: {0}",
+                &[&"the new folder is inside the images folder"],
+            );
+            self.ui.settings_panel.data_dir_status = Some(Err(msg));
+            return;
+        }
+
+        if !win32::confirm("CopyThat", t("Move all data to the new location?")) {
+            return;
+        }
+
+        // Copy, then point the default folder at the copy, and only then
+        // delete the originals: a failure part-way leaves the old data in use.
+        let moved = self
+            .store
+            .save_now()
+            .map_err(|e| e.to_string())
+            .and_then(|()| Self::copy_data(&old_dir, &new_dir))
+            .and_then(|()| {
+                crate::store::write_data_location(dir.is_some().then_some(new_dir.as_path()))
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(e) = moved {
+            let msg = tf("Could not move data: {0}", &[&e]);
+            tracing::error!("{msg}");
+            self.ui.settings_panel.data_dir_status = Some(Err(msg));
+            return;
+        }
+
+        self.store.relocate(&new_dir);
+        self.store.settings.data_dir = dir;
+        self.store.settings_changed();
+        if let Err(e) = self.store.save_now() {
+            tracing::error!("saving history in the new data folder failed: {e}");
+        }
+        self.shared
+            .set_images_dir(new_dir.join(crate::images::IMAGES_DIR));
+        self.data_dir = new_dir;
+        Self::remove_data(&old_dir);
+
+        let msg = if self.store.settings.data_dir.is_some() {
+            t("Data moved to the new location.")
+        } else {
+            t("Data moved back to the default location.")
+        };
+        self.ui.settings_panel.data_dir_status = Some(Ok(msg.to_string()));
+        self.ui.set_status(msg);
+    }
+
+    /// Copy history.json and the images folder from `src` to `dst`.
+    fn copy_data(src: &Path, dst: &Path) -> Result<(), String> {
+        use std::fs;
+
+        let map_err = |e: std::io::Error| e.to_string();
+
+        let src_history = src.join(crate::store::HISTORY_FILE);
+        if src_history.exists() {
+            fs::copy(&src_history, dst.join(crate::store::HISTORY_FILE)).map_err(map_err)?;
+        }
+
+        let src_images = src.join(crate::images::IMAGES_DIR);
+        if src_images.is_dir() {
+            copy_dir(&src_images, &dst.join(crate::images::IMAGES_DIR)).map_err(map_err)?;
+        }
+        tracing::info!("data copied from {} to {}", src.display(), dst.display());
+        Ok(())
+    }
+
+    /// Delete the moved data from `src`; logs and the folder itself stay.
+    fn remove_data(src: &Path) {
+        use std::fs;
+        let _ = fs::remove_file(src.join(crate::store::HISTORY_FILE));
+        let _ = fs::remove_file(src.join(crate::store::TEMP_FILE));
+        let _ = fs::remove_dir_all(src.join(crate::images::IMAGES_DIR));
     }
 
     // ------------------------------------------------------ capture mode
@@ -375,6 +578,19 @@ impl CopyThatApp {
             }
             UiAction::Delete(id) => {
                 self.store.remove(id);
+            }
+            UiAction::EditEntry(id) => {
+                if let Some(entry) = self.store.get(id) {
+                    self.ui.editor = entry.text.clone();
+                    self.ui.editing_id = Some(id);
+                    self.ui.view = View::AddEntry;
+                    self.ui.focus_editor = true;
+                }
+            }
+            UiAction::UpdateEntry(id, text) => {
+                if self.store.update_text(id, text) {
+                    self.ui.set_status(t("Entry updated"));
+                }
             }
             UiAction::AddManual(text) => {
                 let outcome = self.store.add_text(&text, Source::Manual);
@@ -440,6 +656,10 @@ impl CopyThatApp {
                 self.store.settings_changed();
                 self.shared.apply_settings(&self.store.settings);
             }
+            SettingsAction::SetOcrEnabled(on) => {
+                self.store.settings.ocr_enabled = on;
+                self.store.settings_changed();
+            }
             SettingsAction::SetMaxImageMb(n) => {
                 self.store.set_max_image_mb(n);
                 self.shared.apply_settings(&self.store.settings);
@@ -468,6 +688,24 @@ impl CopyThatApp {
             SettingsAction::SetSecondaryColor(c) => {
                 self.store.settings.secondary_color = c.map(crate::theme::format_hex);
                 self.colors_changed(ctx);
+            }
+            SettingsAction::SetDataDir(dir) => {
+                self.apply_data_dir(dir);
+            }
+            SettingsAction::DeleteStorageFile(name) => {
+                if let Some(pos) = self
+                    .store
+                    .entries
+                    .iter()
+                    .position(|e| e.image_file.as_deref() == Some(&name))
+                {
+                    let e = self.store.entries.remove(pos);
+                    images::delete_files(self.store.images_dir(), &name);
+                    drop(e);
+                    self.store.settings_changed();
+                } else {
+                    images::delete_files(self.store.images_dir(), &name);
+                }
             }
             SettingsAction::SetLanguage(code) => {
                 self.store.settings.language = code;
@@ -585,6 +823,22 @@ impl CopyThatApp {
     }
 }
 
+/// Copy a folder tree.
+fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let to = dst.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_dir(&entry.path(), &to)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), to)?;
+        }
+    }
+    Ok(())
+}
+
 impl eframe::App for CopyThatApp {
     /// Runs every frame and also while the window is hidden (eframe calls it
     /// after `request_repaint`), so events are handled even with no popup.
@@ -614,10 +868,20 @@ impl eframe::App for CopyThatApp {
             return;
         }
 
+        // Windows does not hand focus back to the popup (a no-taskbar tool
+        // window) when the preview window closes, so take it back ourselves.
+        let preview_open = self.ui.settings_panel.preview_open();
+        if self.preview_was_open && !preview_open {
+            self.seen_focus = false;
+            self.focus_requested_at = Some(Instant::now());
+        }
+        self.preview_was_open = preview_open;
+
         // Auto-close on focus loss, but only after we actually had focus.
+        // The storage preview is its own window, so focus moving there is fine.
         match ctx.input(|i| i.viewport().focused) {
             Some(true) => self.seen_focus = true,
-            Some(false) if self.seen_focus => {
+            Some(false) if self.seen_focus && !self.ui.settings_panel.preview_open() => {
                 self.hide_popup(&ctx);
                 return;
             }
@@ -645,6 +909,7 @@ impl eframe::App for CopyThatApp {
                     start_with_windows: self.start_with_windows,
                     popup_hotkey,
                     system_language: crate::i18n::detect(&self.system_languages),
+                    ocr_pending: &self.ocr_pending,
                 };
                 self.ui.show(ui, &data)
             })

@@ -31,7 +31,6 @@ const SEARCH_ID: &str = "copythat-search";
 const EDITOR_ID: &str = "copythat-editor";
 const PAD_X: f32 = 12.0;
 const PAD_Y: f32 = 9.0;
-const ICON_COL: f32 = 26.0;
 const FOOTER_H: f32 = 22.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +47,10 @@ pub enum UiAction {
     TogglePin(Uuid),
     /// Already confirmed when the entry is pinned.
     Delete(Uuid),
+    /// Open the editor pre-filled with this text entry for editing.
+    EditEntry(Uuid),
+    /// Save an edited entry (from the editor opened by `EditEntry`).
+    UpdateEntry(Uuid, String),
     AddManual(String),
     Close,
     Settings(SettingsAction),
@@ -61,6 +64,8 @@ pub struct PopupData<'a> {
     pub popup_hotkey: String,
     /// Language Windows asks for (Settings → Appearance shows it).
     pub system_language: crate::i18n::Lang,
+    /// Entry IDs that are currently being processed by background OCR.
+    pub ocr_pending: &'a std::collections::HashSet<uuid::Uuid>,
 }
 
 pub struct PopupUi {
@@ -68,10 +73,12 @@ pub struct PopupUi {
     pub query: String,
     pub selected: usize,
     pub editor: String,
+    /// When set, the editor is editing an existing entry instead of adding.
+    pub editing_id: Option<Uuid>,
     pub settings_panel: SettingsPanel,
     pub about: About,
     focus_search: bool,
-    focus_editor: bool,
+    pub focus_editor: bool,
     scroll_to_selected: bool,
     pending_delete: Option<Uuid>,
     status: Option<(String, Instant)>,
@@ -92,6 +99,7 @@ impl PopupUi {
             query: String::new(),
             selected: 0,
             editor: String::new(),
+            editing_id: None,
             settings_panel: panel,
             about: About::default(),
             focus_search: false,
@@ -117,6 +125,7 @@ impl PopupUi {
         self.focus_search = view == View::List;
         self.focus_editor = view == View::AddEntry;
         self.about.open = false;
+        self.editing_id = None;
     }
 
     pub fn set_status(&mut self, msg: impl Into<String>) {
@@ -165,6 +174,13 @@ impl PopupUi {
     pub fn show(&mut self, ui: &mut egui::Ui, data: &PopupData<'_>) -> Vec<UiAction> {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
+        // The preview window is drawn by the Storage page; leaving the page
+        // any way (header buttons, tray, editing) closes it.
+        if !(self.view == View::Settings
+            && self.settings_panel.page == crate::settings::SettingsPage::Storage)
+        {
+            self.settings_panel.close_preview();
+        }
         self.refresh_cache(data.store);
         self.handle_keys(&ctx, data.store, &mut actions);
 
@@ -172,15 +188,19 @@ impl PopupUi {
         ui.add_space(4.0);
         self.status_lines(ui, data.store, &mut actions);
         match self.view {
-            View::List => self.list(ui, data.store, &mut actions),
+            View::List => self.list(ui, data, &mut actions),
             View::AddEntry => self.editor_view(ui, &mut actions),
             View::Settings => {
+                let on_storage = self.settings_panel.page == crate::settings::SettingsPage::Storage;
                 let panel_data = PanelData {
                     settings: &data.store.settings,
                     start_with_windows: data.start_with_windows,
                     storage_used: data.store.total_bytes(),
                     entry_count: data.store.entries.len(),
                     system_language: data.system_language,
+                    disk_usage: on_storage.then(|| store::disk_usage(data.store)),
+                    large_files: on_storage.then(|| store::scan_large_files(data.store, 20)),
+                    images_dir: data.store.images_dir(),
                 };
                 let h = ui.available_height() - FOOTER_H;
                 ui.allocate_ui(vec2(ui.available_width(), h), |ui| {
@@ -200,7 +220,7 @@ impl PopupUi {
     /// List keys are consumed before widgets see them, so the search box
     /// does not also react to Enter or the arrows.
     fn handle_keys(&mut self, ctx: &egui::Context, store: &Store, out: &mut Vec<UiAction>) {
-        if self.about.open {
+        if self.about.open || self.settings_panel.preview_open() {
             return; // the modal handles Esc itself
         }
         let esc = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
@@ -241,13 +261,14 @@ impl PopupUi {
             return;
         }
         let len = self.cache.len();
-        let (down, up, enter, pin, delete) = ctx.input_mut(|i| {
+        let (down, up, enter, pin, delete, edit) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
                 i.consume_key(Modifiers::NONE, Key::Enter),
                 i.consume_key(Modifiers::COMMAND, Key::P),
                 i.consume_key(Modifiers::NONE, Key::Delete),
+                i.consume_key(Modifiers::COMMAND, Key::E),
             )
         });
         if down && len > 0 {
@@ -273,6 +294,9 @@ impl PopupUi {
                 out.push(UiAction::Delete(id));
             }
         }
+        if edit && entry.kind == EntryKind::Text {
+            out.push(UiAction::EditEntry(id));
+        }
         if enter {
             out.push(UiAction::Choose(id));
         }
@@ -281,6 +305,7 @@ impl PopupUi {
     fn back_to_list(&mut self) {
         self.view = View::List;
         self.focus_search = true;
+        self.editing_id = None;
     }
 
     fn save_editor(&mut self, out: &mut Vec<UiAction>) {
@@ -288,7 +313,11 @@ impl PopupUi {
             self.set_status(t("Nothing to save"));
             return;
         }
-        out.push(UiAction::AddManual(std::mem::take(&mut self.editor)));
+        if let Some(id) = self.editing_id.take() {
+            out.push(UiAction::UpdateEntry(id, std::mem::take(&mut self.editor)));
+        } else {
+            out.push(UiAction::AddManual(std::mem::take(&mut self.editor)));
+        }
         self.view = View::List;
         self.query.clear();
         self.selected = 0;
@@ -483,7 +512,7 @@ impl PopupUi {
     fn footer(&self, ui: &mut egui::Ui, data: &PopupData<'_>) {
         let hint = match self.view {
             View::List => tf(
-                "↑↓ select · Enter copy · Ctrl+P pin · Del delete · Esc close · {0} toggles",
+                "↑↓ select · Enter copy · Ctrl+P pin · Ctrl+E edit · Del delete · Esc close · {0} toggles",
                 &[&data.popup_hotkey],
             ),
             View::AddEntry => t("Ctrl+Enter save · Esc back").to_string(),
@@ -525,11 +554,16 @@ impl PopupUi {
 
     fn editor_view(&mut self, ui: &mut egui::Ui, out: &mut Vec<UiAction>) {
         ui.add_space(4.0);
-        theme::section_title(ui, t("New entry"));
-        theme::muted(
-            ui,
-            t("Saved as a manual entry. Same text is not duplicated."),
-        );
+        if self.editing_id.is_some() {
+            theme::section_title(ui, t("Edit entry"));
+            theme::muted(ui, t("Edit the text below. Same text is not duplicated."));
+        } else {
+            theme::section_title(ui, t("New entry"));
+            theme::muted(
+                ui,
+                t("Saved as a manual entry. Same text is not duplicated."),
+            );
+        }
         let h = ui.available_height() - FOOTER_H - 48.0;
         egui::ScrollArea::vertical().max_height(h).show(ui, |ui| {
             let resp = ui.add(
@@ -547,7 +581,12 @@ impl PopupUi {
         });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let save = theme::primary_button(t("Save (Ctrl+Enter)")).min_size(vec2(150.0, 32.0));
+            let save_label = if self.editing_id.is_some() {
+                t("Update (Ctrl+Enter)")
+            } else {
+                t("Save (Ctrl+Enter)")
+            };
+            let save = theme::primary_button(save_label).min_size(vec2(150.0, 32.0));
             if ui.add_enabled(!self.editor.is_empty(), save).clicked() {
                 self.save_editor(out);
             }
@@ -562,7 +601,8 @@ impl PopupUi {
 
     // --------------------------------------------------------------- list
 
-    fn list(&mut self, ui: &mut egui::Ui, store: &Store, out: &mut Vec<UiAction>) {
+    fn list(&mut self, ui: &mut egui::Ui, data: &PopupData<'_>, out: &mut Vec<UiAction>) {
+        let store = data.store;
         let list_h = ui.available_height() - FOOTER_H;
         if self.cache.is_empty() {
             ui.allocate_ui(vec2(ui.available_width(), list_h), |ui| {
@@ -592,6 +632,7 @@ impl PopupUi {
 
         let now = Utc::now();
         let mut clicked: Option<Uuid> = None;
+        let mut row_actions: Vec<UiAction> = Vec::new();
         let scroll_to = std::mem::take(&mut self.scroll_to_selected);
         let images_dir = store.images_dir().to_path_buf();
 
@@ -601,9 +642,21 @@ impl PopupUi {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let width = ui.available_width();
-                let text_w = width - PAD_X * 2.0 - ICON_COL;
+                let text_w = width - PAD_X * 2.0;
+                let mut shown_pinned_header = false;
+                let mut shown_history_header = false;
                 for row in 0..self.cache.len() {
                     let entry = &store.entries[self.cache[row]];
+
+                    // Section headers: "Pinned" before the first pinned entry,
+                    // "History" before the first unpinned entry.
+                    if entry.pinned && !shown_pinned_header {
+                        shown_pinned_header = true;
+                        section_header(ui, width, t("Pinned"), true);
+                    } else if !entry.pinned && !shown_history_header {
+                        shown_history_header = true;
+                        section_header(ui, width, t("History"), false);
+                    }
                     let selected = row == self.selected;
                     let sub = sub_label(entry, now);
                     let c = theme::p();
@@ -635,10 +688,12 @@ impl PopupUi {
                     let h = PAD_Y + content_h + 4.0 + sub_g.size().y + PAD_Y;
                     let (rect, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
 
+                    // Collect button rects so we can check if the click
+                    // landed on a button vs the row body.
+                    let mut btn_rects: Vec<(egui::Rect, UiAction)> = Vec::new();
+
                     if ui.is_rect_visible(rect) {
                         let p = ui.painter();
-                        // Pinned rows keep their green tint when selected; the
-                        // accent bar marks the selection in both cases.
                         let bg = match (entry.pinned, selected, resp.hovered()) {
                             (true, _, _) => c.accent_soft,
                             (false, true, _) => c.card,
@@ -652,12 +707,7 @@ impl PopupUi {
                         }
                         let x0 = rect.left() + PAD_X;
                         let y0 = rect.top() + PAD_Y;
-                        if entry.pinned {
-                            let ir =
-                                egui::Rect::from_min_size(pos2(x0, y0 + 1.0), vec2(16.0, 16.0));
-                            theme::icon_pin(ui, ir, c.accent);
-                        }
-                        let tx = x0 + ICON_COL;
+                        let tx = x0;
                         if let Some(g) = &title_g {
                             p.galley(pos2(tx, y0), g.clone(), c.text);
                         } else if let Some(tex) = &thumb {
@@ -684,7 +734,28 @@ impl PopupUi {
                             sx += 18.0;
                         }
                         p.galley(pos2(sx, sy), sub_g, sub_color);
-                        // Hairline separator between rows.
+
+                        // OCR pending indicator on the right side.
+                        if entry.kind == EntryKind::Image && data.ocr_pending.contains(&entry.id) {
+                            let ocr_text = "OCR...";
+                            let ocr_g = p.layout_no_wrap(
+                                ocr_text.into(),
+                                theme::regular(10.0),
+                                c.text_muted,
+                            );
+                            let ocr_x = rect.right() - PAD_X - ocr_g.size().x;
+                            p.galley(pos2(ocr_x, sy + 1.0), ocr_g, c.text_muted);
+                            ui.ctx()
+                                .request_repaint_after(std::time::Duration::from_millis(500));
+                        } else if entry.kind == EntryKind::Image
+                            && entry.ocr_text.as_deref().is_some_and(|t| !t.is_empty())
+                        {
+                            let ocr_g =
+                                p.layout_no_wrap("OCR".into(), theme::regular(10.0), c.accent);
+                            let ocr_x = rect.right() - PAD_X - ocr_g.size().x;
+                            p.galley(pos2(ocr_x, sy + 1.0), ocr_g, c.accent);
+                        }
+
                         p.line_segment(
                             [
                                 pos2(rect.left() + PAD_X, rect.bottom() - 0.5),
@@ -692,11 +763,90 @@ impl PopupUi {
                             ],
                             Stroke::new(1.0, c.border),
                         );
+
+                        // ---- Hover action buttons (right edge) ----
+                        // Buttons are painted here but NOT given their own
+                        // `interact`. Instead we record each rect + action and
+                        // use the pointer position to decide what was clicked.
+                        if resp.hovered() || selected {
+                            let btn_sz = 22.0;
+                            let btn_gap = 4.0;
+                            let cy = rect.center().y;
+                            let is_text = entry.kind == EntryKind::Text;
+                            let btn_count: f32 = if is_text { 3.0 } else { 2.0 };
+
+                            let bg_w = btn_count * (btn_sz + btn_gap) + 10.0;
+                            let bg_rect = egui::Rect::from_min_max(
+                                pos2(rect.right() - PAD_X - bg_w, rect.top() + 1.0),
+                                pos2(rect.right(), rect.bottom() - 1.0),
+                            );
+                            p.rect_filled(bg_rect, CornerRadius::ZERO, bg);
+
+                            let pointer = ui.input(|i| i.pointer.hover_pos());
+                            let mut bx = rect.right() - PAD_X;
+
+                            // Delete
+                            bx -= btn_sz;
+                            let del_r = egui::Rect::from_center_size(
+                                pos2(bx + btn_sz / 2.0, cy),
+                                vec2(btn_sz, btn_sz),
+                            );
+                            let del_action = if entry.pinned {
+                                None // handled via pending_delete below
+                            } else {
+                                Some(UiAction::Delete(entry.id))
+                            };
+                            paint_row_button(
+                                ui,
+                                del_r,
+                                theme::icon_trash,
+                                pointer,
+                                if entry.pinned {
+                                    t("Delete (pinned)")
+                                } else {
+                                    t("Delete")
+                                },
+                            );
+                            btn_rects
+                                .push((del_r, del_action.unwrap_or(UiAction::Delete(entry.id))));
+                            bx -= btn_gap;
+
+                            // Edit (text only)
+                            if is_text {
+                                bx -= btn_sz;
+                                let edit_r = egui::Rect::from_center_size(
+                                    pos2(bx + btn_sz / 2.0, cy),
+                                    vec2(btn_sz, btn_sz),
+                                );
+                                paint_row_button(ui, edit_r, theme::icon_edit, pointer, t("Edit"));
+                                btn_rects.push((edit_r, UiAction::EditEntry(entry.id)));
+                                bx -= btn_gap;
+                            }
+
+                            // Pin / Unpin
+                            bx -= btn_sz;
+                            let pin_r = egui::Rect::from_center_size(
+                                pos2(bx + btn_sz / 2.0, cy),
+                                vec2(btn_sz, btn_sz),
+                            );
+                            paint_row_button(
+                                ui,
+                                pin_r,
+                                theme::icon_pin,
+                                pointer,
+                                if entry.pinned { t("Unpin") } else { t("Pin") },
+                            );
+                            btn_rects.push((pin_r, UiAction::TogglePin(entry.id)));
+                        }
+                    }
+                    if resp.hovered() && self.selected != row {
+                        self.selected = row;
                     }
                     if selected && scroll_to {
                         resp.scroll_to_me(None);
                     }
-                    let resp = resp.on_hover_ui(|ui| {
+                    let row_clicked = resp.clicked();
+                    let _ = resp.on_hover_ui(|ui| {
                         ui.set_max_width(480.0);
                         let tip = match entry.kind {
                             EntryKind::Text => store::truncate_chars(&entry.text, TOOLTIP_CHARS),
@@ -704,9 +854,22 @@ impl PopupUi {
                         };
                         ui.add(egui::Label::new(tip).wrap());
                     });
-                    if resp.clicked() {
-                        self.selected = row;
-                        clicked = Some(entry.id);
+                    // Decide what was clicked: a button or the row itself.
+                    if row_clicked {
+                        let pointer = ui.input(|i| i.pointer.interact_pos());
+                        let hit =
+                            pointer.and_then(|pos| btn_rects.iter().find(|(r, _)| r.contains(pos)));
+                        if let Some((_, action)) = hit {
+                            match action {
+                                UiAction::Delete(id) if entry.pinned => {
+                                    self.pending_delete = Some(*id);
+                                }
+                                other => row_actions.push(other.clone()),
+                            }
+                        } else {
+                            self.selected = row;
+                            clicked = Some(entry.id);
+                        }
                     }
                 }
             });
@@ -714,6 +877,7 @@ impl PopupUi {
         if let Some(id) = clicked {
             out.push(UiAction::Choose(id));
         }
+        out.extend(row_actions);
     }
 
     // ---------------------------------------------------------- textures
@@ -796,6 +960,38 @@ fn sub_label(entry: &Entry, now: chrono::DateTime<Utc>) -> String {
     parts.join(" · ")
 }
 
+/// Compact section header ("Pinned", "History") inside the scroll area.
+/// If `pinned` is true, a pin icon is drawn before the label.
+fn section_header(ui: &mut egui::Ui, width: f32, label: &str, pinned: bool) {
+    let c = theme::p();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        p.rect_filled(rect, CornerRadius::ZERO, c.surface);
+        let mut tx = rect.left() + PAD_X;
+        if pinned {
+            let ir =
+                egui::Rect::from_center_size(pos2(tx + 6.0, rect.center().y), vec2(12.0, 12.0));
+            theme::icon_pin(ui, ir, c.accent);
+            tx += 18.0;
+        }
+        p.text(
+            pos2(tx, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            label,
+            theme::semibold(11.5),
+            if pinned { c.accent_text } else { c.text_muted },
+        );
+        p.line_segment(
+            [
+                pos2(rect.left() + PAD_X, rect.bottom() - 0.5),
+                pos2(rect.right() - PAD_X, rect.bottom() - 0.5),
+            ],
+            Stroke::new(1.0, c.border),
+        );
+    }
+}
+
 /// "Image 1920×1080 · 1.2 MB" for images, the preview for text.
 fn row_title(entry: &Entry) -> String {
     match entry.kind {
@@ -808,6 +1004,39 @@ fn row_title(entry: &Entry) -> String {
             )
         }
     }
+}
+
+/// Paint a row action button (no interaction — the row handles all clicks
+/// and uses pointer position to decide which button was hit).
+fn paint_row_button(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    paint: theme::IconPainter,
+    pointer: Option<egui::Pos2>,
+    tooltip: &str,
+) {
+    let c = theme::p();
+    let hovered = pointer.is_some_and(|p| rect.contains(p));
+    let radius = rect.width().min(rect.height()) / 2.0;
+    let painter = ui.painter();
+    if hovered {
+        painter.circle_filled(rect.center(), radius, c.card_hover);
+        // Tooltip: paint a small label below the button.
+        let font = theme::regular(11.0);
+        let galley = painter.layout_no_wrap(tooltip.to_string(), font, c.text);
+        let tip_pos = pos2(rect.center().x - galley.size().x / 2.0, rect.bottom() + 2.0);
+        let tip_rect = egui::Rect::from_min_size(tip_pos, galley.size()).expand(3.0);
+        painter.rect_filled(tip_rect, egui::CornerRadius::same(4), c.card);
+        painter.rect_stroke(
+            tip_rect,
+            egui::CornerRadius::same(4),
+            Stroke::new(1.0, c.border),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(tip_pos, galley, c.text);
+    }
+    let icon_rect = egui::Rect::from_center_size(rect.center(), vec2(14.0, 14.0));
+    paint(ui, icon_rect, if hovered { c.text } else { c.text_muted });
 }
 
 #[cfg(test)]

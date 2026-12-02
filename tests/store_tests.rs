@@ -17,11 +17,11 @@ fn missing_file_starts_fresh_with_defaults() {
     assert_eq!(st.hotkey, "Ctrl+Shift+V");
     assert_eq!(st.capture_hotkey, "Ctrl+Shift+C");
     assert_eq!(st.capture_mode, CaptureMode::Always);
-    assert_eq!(st.max_entries, 200);
-    assert_eq!(st.max_storage_mb, 500);
-    assert_eq!(st.max_image_mb, 10);
-    assert!(!st.capture_images);
-    assert!(!st.auto_paste);
+    assert_eq!(st.max_entries, 500);
+    assert_eq!(st.max_storage_mb, 1024);
+    assert_eq!(st.max_image_mb, 200);
+    assert!(st.capture_images);
+    assert!(st.auto_paste);
 }
 
 #[test]
@@ -93,11 +93,11 @@ fn file_matches_documented_v2_schema() {
     assert_eq!(st["hotkey"], "Ctrl+Shift+V");
     assert_eq!(st["capture_hotkey"], "Ctrl+Shift+C");
     assert_eq!(st["capture_mode"], "always");
-    assert_eq!(st["max_entries"], 200);
-    assert_eq!(st["max_storage_mb"], 500);
-    assert_eq!(st["capture_images"], false);
-    assert_eq!(st["max_image_mb"], 10);
-    assert_eq!(st["auto_paste"], false);
+    assert_eq!(st["max_entries"], 500);
+    assert_eq!(st["max_storage_mb"], 1024);
+    assert_eq!(st["capture_images"], true);
+    assert_eq!(st["max_image_mb"], 200);
+    assert_eq!(st["auto_paste"], true);
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn pinned_survives_many_copies_and_reload() {
     assert!(!dir.path().join(TEMP_FILE).exists());
     let (loaded, _) = Store::load(dir.path());
     assert!(loaded.entries.iter().any(|e| e.id == id && e.pinned));
-    assert_eq!(loaded.entries.iter().filter(|e| !e.pinned).count(), 200);
+    assert_eq!(loaded.entries.iter().filter(|e| !e.pinned).count(), 500);
 }
 
 #[test]
