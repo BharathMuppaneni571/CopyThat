@@ -7,6 +7,7 @@
   "Appearance": "外观",
   "Apply": "应用",
   "Auto-Paste": "自动粘贴",
+  "The image file was deleted, so the entry was removed.": "图片文件已被删除，因此已移除该条目。",
   "Automatic updates are not available on Linux yet. The download page has been opened in your browser.": "Linux 暂不支持自动更新。已在浏览器中打开下载页面。",
   "Automatic ({0})": "自动 ({0})",
   "Both limits are off: history grows without a limit and uses disk space.": "两项限制均已关闭：历史记录将无限增长并占用磁盘空间。",

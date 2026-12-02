@@ -7,6 +7,7 @@
   "Appearance": "రూపం",
   "Apply": "వర్తింపజేయి",
   "Auto-Paste": "ఆటో-పేస్ట్",
+  "The image file was deleted, so the entry was removed.": "చిత్ర ఫైల్ తొలగించబడింది, కాబట్టి ఎంట్రీ తీసివేయబడింది.",
   "Automatic updates are not available on Linux yet. The download page has been opened in your browser.": "Linux లో ఆటోమేటిక్ అప్‌డేట్‌లు ఇంకా అందుబాటులో లేవు. డౌన్‌లోడ్ పేజీ మీ బ్రౌజర్‌లో తెరవబడింది.",
   "Automatic ({0})": "ఆటోమాటిక్ ({0})",
   "Both limits are off: history grows without a limit and uses disk space.": "రెండు పరిమితులు ఆఫ్: హిస్టరీ పరిమితి లేకుండా పెరుగుతుంది మరియు డిస్క్ స్థలాన్ని ఉపయోగిస్తుంది.",

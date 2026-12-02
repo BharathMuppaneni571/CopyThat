@@ -673,6 +673,31 @@ impl Store {
         removed.len()
     }
 
+    /// Drop image entries whose picture was deleted outside the app (pinned
+    /// included: without the file there is nothing to paste), together with
+    /// any leftover thumbnail. Does nothing when the images folder itself is
+    /// missing, e.g. a custom data folder on a drive that is not connected,
+    /// so history survives until the folder is back. Returns the count.
+    pub fn remove_missing_images(&mut self) -> usize {
+        if !self.images_dir.is_dir() {
+            return 0;
+        }
+        let dir = self.images_dir.clone();
+        let (keep, removed): (Vec<Entry>, Vec<Entry>) = self.entries.drain(..).partition(|e| {
+            e.kind != EntryKind::Image
+                || e.image_file
+                    .as_deref()
+                    .and_then(|f| images::image_path(&dir, f))
+                    .is_some_and(|p| p.is_file())
+        });
+        self.entries = keep;
+        if !removed.is_empty() {
+            self.delete_files_of(&removed);
+            self.touch();
+        }
+        removed.len()
+    }
+
     pub fn set_max_entries(&mut self, n: usize) {
         self.settings.max_entries = clamp_max_entries(n);
         self.settings_changed();
@@ -1114,6 +1139,40 @@ mod tests {
         assert_eq!(s.entries[0].kind, EntryKind::Image);
         assert_eq!(s.entries[0].image_size, Some([10, 20]));
         assert_eq!(s.total_bytes(), 101);
+    }
+
+    #[test]
+    fn entries_of_deleted_images_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = store_in(dir.path());
+        let (kept, gone) = (fake_image(1, 10), fake_image(2, 10));
+        s.add_image(&kept);
+        s.add_image(&gone);
+        s.add_text("text stays", Source::Clipboard);
+        s.entries.iter_mut().for_each(|e| e.pinned = true);
+        let gone_id = s.entries[1].id;
+        s.set_ocr_text(gone_id, "quarterly invoice".into());
+        assert_eq!(s.filtered("invoice").len(), 1);
+
+        // Images folder missing (e.g. drive not connected): keep everything.
+        assert_eq!(s.remove_missing_images(), 0);
+        assert_eq!(s.entries.len(), 3);
+
+        fs::create_dir_all(s.images_dir()).unwrap();
+        fs::write(s.images_dir().join(&kept.file), b"png").unwrap();
+        // Pinned or not, an entry without its file is dropped.
+        assert_eq!(s.remove_missing_images(), 1);
+        assert_eq!(s.entries.len(), 2);
+        assert!(
+            s.entries
+                .iter()
+                .all(|e| e.image_file.as_deref() != Some(gone.file.as_str()))
+        );
+        assert!(
+            s.filtered("invoice").is_empty(),
+            "no longer found by search"
+        );
+        assert_eq!(s.remove_missing_images(), 0);
     }
 
     #[test]

@@ -151,8 +151,19 @@ impl CopyThatApp {
             ocr_rx: deps.ocr_rx,
             ocr_pending: HashSet::new(),
         };
+        app.remove_missing_images();
         app.queue_ocr_backfill();
         app
+    }
+
+    /// Forget image entries whose file was deleted outside the app, so they
+    /// no longer show up in the list or in search.
+    fn remove_missing_images(&mut self) -> usize {
+        let n = self.store.remove_missing_images();
+        if n > 0 {
+            tracing::info!("removed {n} entries whose image file was deleted");
+        }
+        n
     }
 
     /// Queue OCR for existing image entries that don't have OCR text yet.
@@ -215,6 +226,7 @@ impl CopyThatApp {
     }
 
     fn show_popup(&mut self, ctx: &egui::Context, prev_window: Option<WindowHandle>, view: View) {
+        self.remove_missing_images();
         // Never "restore focus" to ourselves.
         self.prev_window = prev_window.filter(|w| Some(*w) != self.own_window);
         if !self.visible
@@ -620,6 +632,12 @@ impl CopyThatApp {
                 }),
         };
         if let Err(e) = result {
+            // Deleted while the popup was open: drop it instead of failing.
+            if self.remove_missing_images() > 0 {
+                self.ui
+                    .set_status(t("The image file was deleted, so the entry was removed."));
+                return;
+            }
             self.ui
                 .set_status(tf("Could not copy to the clipboard: {0}", &[&e]));
             return;
@@ -681,6 +699,7 @@ impl CopyThatApp {
                     .set_status(tf("Removed {0} unpinned entries", &[&n]));
             }
             SettingsAction::OpenDataFolder => self.open_folder(self.data_dir.clone()),
+            SettingsAction::OpenFolder(dir) => self.open_folder(dir),
             SettingsAction::SetPrimaryColor(c) => {
                 self.store.settings.primary_color = c.map(crate::theme::format_hex);
                 self.colors_changed(ctx);

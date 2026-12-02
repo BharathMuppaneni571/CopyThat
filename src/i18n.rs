@@ -226,6 +226,7 @@ pub const KEYS: &[&str] = &[
     "Appearance",
     "Apply",
     "Auto-Paste",
+    "The image file was deleted, so the entry was removed.",
     "Automatic updates are not available on Linux yet. The download page has been opened in your browser.",
     "Automatic ({0})",
     "Both limits are off: history grows without a limit and uses disk space.",

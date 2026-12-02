@@ -7,6 +7,7 @@
   "Appearance": "தோற்றம்",
   "Apply": "பயன்படுத்து",
   "Auto-Paste": "தானியங்கு-ஒட்டு",
+  "The image file was deleted, so the entry was removed.": "படக் கோப்பு நீக்கப்பட்டதால், பதிவு அகற்றப்பட்டது.",
   "Automatic updates are not available on Linux yet. The download page has been opened in your browser.": "Linux-இல் தானியங்கி புதுப்பிப்புகள் இன்னும் கிடைக்கவில்லை. பதிவிறக்கப் பக்கம் உங்கள் உலாவியில் திறக்கப்பட்டது.",
   "Automatic ({0})": "தானியங்கு ({0})",
   "Both limits are off: history grows without a limit and uses disk space.": "இரு வரம்புகளும் முடக்கம்: வரலாறு வரம்பின்றி வளர்ந்து வட்டு இடத்தைப் பயன்படுத்தும்.",

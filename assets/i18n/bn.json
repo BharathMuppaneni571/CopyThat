@@ -7,6 +7,7 @@
   "Appearance": "চেহারা",
   "Apply": "প্রয়োগ করুন",
   "Auto-Paste": "স্বয়ংক্রিয়-পেস্ট",
+  "The image file was deleted, so the entry was removed.": "ছবির ফাইলটি মুছে ফেলা হয়েছে, তাই এন্ট্রিটি সরানো হয়েছে।",
   "Automatic updates are not available on Linux yet. The download page has been opened in your browser.": "Linux-এ স্বয়ংক্রিয় আপডেট এখনও উপলব্ধ নয়। ডাউনলোড পৃষ্ঠাটি আপনার ব্রাউজারে খোলা হয়েছে।",
   "Automatic ({0})": "স্বয়ংক্রিয় ({0})",
   "Both limits are off: history grows without a limit and uses disk space.": "দুটি সীমাই বন্ধ: ইতিহাস সীমাহীনভাবে বৃদ্ধি পায় এবং ডিস্ক স্পেস ব্যবহার করে।",

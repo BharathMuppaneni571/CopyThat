@@ -7,6 +7,7 @@
   "Appearance": "Apparence",
   "Apply": "Appliquer",
   "Auto-Paste": "Collage automatique",
+  "The image file was deleted, so the entry was removed.": "Le fichier image a été supprimé, l'entrée a donc été retirée.",
   "Automatic updates are not available on Linux yet. The download page has been opened in your browser.": "Les mises à jour automatiques ne sont pas encore disponibles sous Linux. La page de téléchargement a été ouverte dans votre navigateur.",
   "Automatic ({0})": "Automatique ({0})",
   "Both limits are off: history grows without a limit and uses disk space.": "Les deux limites sont désactivées : l’historique grandit sans limite et occupe de l’espace disque.",

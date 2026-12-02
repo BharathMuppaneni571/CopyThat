@@ -7,6 +7,7 @@
   "Appearance": "外観",
   "Apply": "適用",
   "Auto-Paste": "自動貼り付け",
+  "The image file was deleted, so the entry was removed.": "画像ファイルが削除されたため、この項目を削除しました。",
   "Automatic updates are not available on Linux yet. The download page has been opened in your browser.": "Linux では自動更新はまだ利用できません。ダウンロードページをブラウザーで開きました。",
   "Automatic ({0})": "自動 ({0})",
   "Both limits are off: history grows without a limit and uses disk space.": "両方の上限がオフです。履歴は無制限に増え、ディスク容量を使います。",

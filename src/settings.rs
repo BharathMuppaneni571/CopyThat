@@ -212,6 +212,8 @@ pub enum SettingsAction {
     SetStartWithWindows(bool),
     ClearUnpinned,
     OpenDataFolder,
+    /// Open a folder in the file manager.
+    OpenFolder(std::path::PathBuf),
     /// None = back to the design default.
     SetPrimaryColor(Option<[u8; 3]>),
     SetSecondaryColor(Option<[u8; 3]>),
@@ -921,13 +923,14 @@ impl SettingsPanel {
         theme::hairline(ui);
         ui.add_space(6.0);
         theme::section_title(ui, t("Data Location"));
-        let default_path = crate::store::default_data_dir()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if s.data_dir.is_some() {
-            theme::muted(ui, tf("Default: {0}", &[&default_path]));
-        } else {
-            theme::muted(ui, tf("Current: {0}", &[&default_path]));
+        // Paths are links that open the folder.
+        if let Some(current) = d.images_dir.parent() {
+            folder_link(ui, "Current: {0}", current, out);
+        }
+        if s.data_dir.is_some()
+            && let Some(default) = crate::store::default_data_dir()
+        {
+            folder_link(ui, "Default: {0}", &default, out);
         }
         theme::muted(ui, t("Leave empty to use the default location."));
 
@@ -1345,6 +1348,44 @@ fn truncate_to_width(s: &str, max_px: f32, font_size: f32) -> String {
         .rev()
         .collect();
     format!("{start}...{end}")
+}
+
+/// A translated "Label: {0}" line where `{0}` is `dir` as a link that opens
+/// the folder in the file manager.
+fn folder_link(
+    ui: &mut egui::Ui,
+    key: &'static str,
+    dir: &std::path::Path,
+    out: &mut Vec<SettingsAction>,
+) {
+    let c = theme::p();
+    let template = t(key);
+    let (before, after) = template.split_once("{0}").unwrap_or((&template, ""));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let muted = |s: &str| {
+            egui::RichText::new(s)
+                .font(theme::regular(12.5))
+                .color(c.text_muted)
+        };
+        if !before.is_empty() {
+            ui.label(muted(before));
+        }
+        let link = ui
+            .link(
+                egui::RichText::new(dir.to_string_lossy())
+                    .font(theme::regular(12.5))
+                    .color(c.accent_text)
+                    .underline(),
+            )
+            .on_hover_text(t("Open data folder"));
+        if link.clicked() {
+            out.push(SettingsAction::OpenFolder(dir.to_path_buf()));
+        }
+        if !after.is_empty() {
+            ui.label(muted(after));
+        }
+    });
 }
 
 #[cfg(test)]
