@@ -13,6 +13,8 @@ pub fn releases_page() -> String {
     format!("https://github.com/{REPO}/releases/latest")
 }
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
+/// Largest release asset we accept (the macOS universal binary is ~60 MB).
+const MAX_DOWNLOAD_BYTES: u64 = 300 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct ReleaseInfo {
@@ -109,7 +111,8 @@ pub fn download_and_replace(state: SharedState, ctx: eframe::egui::Context) {
 
 fn check_latest() -> Result<Option<ReleaseInfo>, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let resp = ureq::get(&url)
+    let resp = agent()
+        .get(&url)
         .header("Accept", "application/vnd.github+json")
         .header("User-Agent", "CopyThat-Updater")
         .call();
@@ -188,13 +191,7 @@ fn do_replace(info: &ReleaseInfo) -> Result<(), String> {
     let old_path = dir.join(old_name);
 
     // Download to a temp file next to the current exe.
-    let bytes: Vec<u8> = ureq::get(&info.asset_url)
-        .header("User-Agent", "CopyThat-Updater")
-        .call()
-        .map_err(|e| e.to_string())?
-        .body_mut()
-        .read_to_vec()
-        .map_err(|e| e.to_string())?;
+    let bytes = download(&info.asset_url)?;
     std::fs::write(&new_path, &bytes).map_err(|e| e.to_string())?;
 
     // On Linux and macOS, make the downloaded binary executable.
@@ -215,6 +212,37 @@ fn do_replace(info: &ReleaseInfo) -> Result<(), String> {
     })?;
 
     Ok(())
+}
+
+/// HTTP client that trusts the operating system's certificate store, like
+/// a browser does. ureq's built-in root list alone fails ("invalid peer
+/// certificate: UnknownIssuer") behind antivirus HTTPS scanning, company
+/// proxies and other TLS inspection that installs its own root certificate.
+fn agent() -> ureq::Agent {
+    use ureq::tls::{RootCerts, TlsConfig};
+    ureq::Agent::config_builder()
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .build()
+        .new_agent()
+}
+
+/// Fetch a release asset. ureq caps bodies at 10 MB by default; the app is
+/// several times that, so the limit is raised explicitly.
+fn download(url: &str) -> Result<Vec<u8>, String> {
+    agent()
+        .get(url)
+        .header("User-Agent", "CopyThat-Updater")
+        .call()
+        .map_err(|e| e.to_string())?
+        .body_mut()
+        .with_config()
+        .limit(MAX_DOWNLOAD_BYTES)
+        .read_to_vec()
+        .map_err(|e| e.to_string())
 }
 
 /// True if `new` is a strictly higher semver than `current`.
@@ -259,5 +287,17 @@ mod tests {
         assert!(is_newer("0.0.2", "0.0.1"));
         assert!(!is_newer("0.0.1", "0.0.1"));
         assert!(!is_newer("0.0.0", "0.0.1"));
+    }
+
+    /// Network test (run with `--ignored`): a real release asset, well over
+    /// ureq's default 10 MB body limit, downloads in full.
+    #[test]
+    #[ignore]
+    fn downloads_full_size_release_asset() {
+        let url =
+            format!("https://github.com/{REPO}/releases/download/v0.0.3/copythat-windows-x64.exe");
+        let bytes = download(&url).unwrap();
+        assert!(bytes.len() > 10 * 1024 * 1024, "got {} bytes", bytes.len());
+        assert_eq!(&bytes[..2], b"MZ");
     }
 }
