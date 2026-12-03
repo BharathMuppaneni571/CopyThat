@@ -36,9 +36,13 @@ picks (tested in `custom_colors_stay_readable_in_both_modes`).
 2. **Ink is the primary action.** Primary buttons, the selected segment and
    the selected icon button are `ink` (near-black in light, near-white in
    dark) with `on-ink` text.
-3. **Round and soft.** Pills for every button, the search box and the
-   segmented control; `radius-sm` 12px for inputs and banners;
-   `radius-md` 18px for cards; `radius-lg` 28px for dialogs.
+3. **Corner style is a setting** (Settings → Appearance), applied live:
+   *Rounded* (default) follows Apple's current style: capsule buttons,
+   fields and tabs, circular icon buttons, a 16px window and 12px cards.
+   *Standard* is 8px everywhere, like Windows 11. *Square* is minimal
+   (square window, 2px controls). The window is transparent and draws its
+   own shape, so its corner follows the style on every OS. Toggle switches
+   are pills in every style.
 4. **Flat.** Hairlines (`border`) separate things. Shadows only on
    floating layers.
 5. **Light and dark are equal.** Every colour has both values. The popup
@@ -56,7 +60,8 @@ All colours live in **one place**: `src/theme.rs`.
   screen file.
 - `theme::set_dark(bool)` + `theme::apply(ctx)` switch modes. `main.rs`
   calls them at start; `app.rs` calls them on `AppEvent::AppTheme`.
-- Radii: `theme::RADIUS` (12), `RADIUS_MD` (18), `RADIUS_LG` (28), `PILL`.
+- Radii: `theme::window_radius()`, `panel_radius()`, `control_radius()`
+  follow `theme::set_corners(CornerStyle)`; see `radius-*` in tokens.json.
 - Buttons: `theme::primary_button`, `secondary_button`, `danger_button`.
   Don't use `ui.button(...)` or build `egui::Button` by hand in screens.
 - Widgets: `toggle`, `toggle_row`, `segmented`, `spinner`, `warning`,
@@ -80,11 +85,13 @@ Token names in `tokens.json` match the `Palette` fields, with `-` for `_`
   the website has none, say so in the token's usage note.
 
 **Shape and layout**
-- Buttons are 32px tall pills; one primary button per view.
-- Header 40px: logo 28px · pill search box 36px · round icon buttons 32px,
+- Buttons are 32px tall with `radius-control` corners; one primary button
+  per view.
+- Header 40px: logo 28px · search box 36px · icon buttons 32px,
   6px apart. List rows: 12px × 9px padding, 26px pin column, hairline
   below. Footer 22px of key hints.
-- The popup window is 520 × 600 and keeps Windows 11's own 8px corner.
+- The popup window is 520 × 600, transparent, with a drawn `radius-window`
+  corner (Windows 11's own corner and border are turned off).
 
 **Copy**
 - All UI text goes through `i18n::t("…")` / `i18n::tf("… {0}", &[…])`,

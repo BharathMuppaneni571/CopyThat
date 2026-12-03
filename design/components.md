@@ -6,7 +6,7 @@ Guidelines for each widget. All are drawn in Rust/egui; the source file is named
 
 The popup's search field: a pill with a magnifier icon and a frameless text input, focused when the popup opens.
 
-Source: `src/popup_ui.rs` (`search_box`). 36px tall pill, `surface` fill; outline 1px `border-active` at rest, 2px `accent` when focused; icon and placeholder `text-muted`; input 15px.
+Source: `src/popup_ui.rs` (`search_box`). 36px tall, `radius-control` corners, `surface` fill; outline 1px `border-active` at rest, 2px `accent` when focused; icon and placeholder `text-muted`; input 15px.
 
 - Placeholder: "Search clipboard history". Filtering is a case-insensitive substring match.
 - Arrow keys, Enter and Delete act on the list, not the field; Backspace edits the text.
@@ -23,9 +23,9 @@ Source: `src/popup_ui.rs` (`list`, `sub_label`). Padding `space-row-x` × `space
 
 ## Button
 
-Pill buttons in three roles: an `ink` primary for the one committing action, an outlined secondary for everything else, and a red danger button for deleting data.
+Buttons in three roles: an `ink` primary for the one committing action, an outlined secondary for everything else, and a red danger button for deleting data.
 
-Source: `src/theme.rs` (`primary_button`, `secondary_button`, `danger_button`), matching the website's black and outlined pill buttons. All 32px tall, `radius-full`, `space-button-x` padding.
+Source: `src/theme.rs` (`primary_button`, `secondary_button`, `danger_button`), All 32px tall with `radius-control` corners (capsules in the Rounded style), `space-button-x` padding.
 
 - **Primary**: `ink` fill, `on-ink` semibold label ("Save (Ctrl+Enter)", "Apply", "Close"). One per view.
 - **Secondary**: `surface` fill, `border-strong` outline, `text` label ("Cancel", "Pause capture", "Open data folder").
@@ -53,18 +53,18 @@ Source: `src/theme.rs` (`toggle`, `toggle_row`). 40×22px pill track, 16px white
 
 ## SegmentedControl
 
-A pill-shaped segmented control for picking one of a few modes; the selected segment is an `ink` pill with `on-ink` semibold text.
+A segmented control (`radius-control` corners) for picking one of a few options; the selected segment is an `ink` block (nested 3px tighter) with `on-ink` semibold text.
 
 Source: `src/theme.rs` (`segmented`). Full width, 34px tall, `card` track with a 3px inset, `card-hover` on a hovered segment.
 
-- Used for Capture Mode: Always / Hotkey / Paused.
+- Used for Capture Mode: Always / Hotkey / Paused, and the popup's History / Pinned / Notes tabs.
 - The consumer supplies the labels and the selected index; keep to 2–4 short labels.
 
 ## Spinner
 
 A number box with up/down chevrons inside, for bounded numeric settings.
 
-Source: `src/theme.rs` (`spinner`). `surface` box, `border-active` outline, `radius-sm`; chevrons `text-muted`, `ink` on hover, with 20px-wide click areas. Value drags or steps (step size per setting) and clamps to its range.
+Source: `src/theme.rs` (`spinner`). `surface` box, `border-active` outline, `radius-panel`; chevrons `text-muted`, `ink` on hover, with 20px-wide click areas. Value drags or steps (step size per setting) and clamps to its range.
 
 - Used for Max entries, Max storage and Max size per image.
 - The consumer supplies the range, step and a unit suffix such as " MB"; put the label above in `text-muted`, e.g. "Max entries (0 = unlimited)".
@@ -73,7 +73,18 @@ Source: `src/theme.rs` (`spinner`). `surface` box, `border-active` outline, `rad
 
 An amber rounded banner with a warning triangle, for states the user should notice but that are not errors.
 
-Source: `src/theme.rs` (`warning`). `warn-bg` fill (the website's "upcoming" amber), `radius-sm`, 7×10px padding, 14px triangle and 12.5px text in `warn-fg` (5.1:1 light, 7.4:1 dark).
+Source: `src/theme.rs` (`warning`). `warn-bg` fill (the website's "upcoming" amber), `radius-panel`, 7×10px padding, 14px triangle and 12.5px text in `warn-fg` (5.1:1 light, 7.4:1 dark).
 
 - Used for "Capture is paused…" above the list and for unlimited-storage warnings in Settings.
 - Keep it to one sentence that says what is happening and where to change it.
+
+## NoteEditor
+
+The full-window note editor: a native window with the system web view, running as its own process (`copythat --note <id>`).
+
+Source: `src/editor.rs` (window, protocol, saving) and `assets/editor/` (page). The app passes its palette and radii in as CSS variables (`--bg`, `--card`, `--ink`, `--accent`, `--border`, `--text`, `--muted`, `--r-panel`, `--r-control`, …), so the editor follows light/dark, the user's colours and the Corners setting, and changes live with them.
+
+- Toolbar: 32px icon buttons with `radius-control`, `card-hover` on hover, `accent-soft` with `accent-text` when the format is active; thin `border` separators between groups; a text-style dropdown.
+- Page: a 820px column, title in 28px semibold, body in 15px/1.6. Quotes have a 3px `accent` bar, code uses `card` with a `border`, tables use `border-strong` lines with a `card` header row, checklist boxes fill with `accent` when done.
+- Table bar: appears under the toolbar while the caret is in a table, with outlined text buttons; "Delete table" in `err`.
+- Status line: word count and "Saved" in 12px `text-muted`; the link address and "Ctrl+click to open" show at its left while the caret is in a link.

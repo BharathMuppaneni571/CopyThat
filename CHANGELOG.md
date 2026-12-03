@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.0.5 — Tabs and notes
+
+Added
+- Tabs in the popup: History (unpinned), Pinned (pinned notes and pinned
+  copied items) and Notes, each with its count. Search looks through all of
+  them at once and ignores spacing ("Iam the repo" finds "I am the repo").
+- Notes, stored in `notes.json` next to the history and never evicted.
+  Notes open in a full editor window with headings, bold, italic,
+  underline, strikethrough, inline code, code blocks, quotes, bulleted and
+  numbered lists, checklists, links, horizontal lines, tables (add/remove
+  rows and columns) and images (paste, drop or pick a file; stored in
+  `images/notes`). The editor saves as you type; nothing is lost if the
+  window or CopyThat closes. The popup stays open behind the editor.
+- Copying a note puts formatted HTML (with its images) and plain text on
+  the clipboard. `Ctrl+N` turns a copied text entry into a note.
+- Settings → Appearance → Corners: Rounded (default, like current Apple
+  apps), Standard or Square.
+- A compact, scrollable hover preview of long entries.
+
+Changed
+- Linux: the note editor is a separate program, `copythat-note-editor`
+  (in the .deb, .rpm and AppImage). It needs WebKitGTK 4.1; CopyThat itself
+  does not.
+
+Fixed
+- The square shadow and the dark line at the top of the rounded popup on
+  Windows 11.
+- The README release badge now refreshes within an hour of a release.
+
 ## v0.0.1 — Initial CopyThat release
 
 - Rebranded the application, executable, Windows resources and documentation as CopyThat.

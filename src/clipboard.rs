@@ -352,6 +352,14 @@ pub fn write_text(shared: &WatcherShared, text: &str) -> Result<(), String> {
     finish_write(shared, Some(text), result)
 }
 
+/// Put formatted text on the clipboard: HTML for apps that take it, and
+/// `alt_text` as the plain-text form. Marked so the watcher ignores it.
+pub fn write_html(shared: &WatcherShared, html: &str, alt_text: &str) -> Result<(), String> {
+    let result = arboard::Clipboard::new()
+        .and_then(|mut cb| cb.set_html(html.to_string(), Some(alt_text.to_string())));
+    finish_write(shared, Some(alt_text), result)
+}
+
 /// Put an image (straight RGBA) on the clipboard as a bitmap.
 pub fn write_image(
     shared: &WatcherShared,

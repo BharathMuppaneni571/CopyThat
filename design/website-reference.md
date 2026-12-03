@@ -39,10 +39,10 @@ apps.
 
 | Site variable | Value | CopyThat |
 |---|---|---|
-| `--radius-sm` | 12px | `theme::RADIUS`: inputs, spinners, banners, sidebar items |
-| `--radius-md` | 18px | `theme::RADIUS_MD`: cards, settings sidebar |
-| `--radius-lg` | 28px | `theme::RADIUS_LG`: About dialog |
-| `--radius-full` | pill | `theme::PILL`: buttons, search box, segmented control |
+| `--radius-sm` | 12px | Not used: radii follow the corner style setting (see `radius-*` in tokens.json) |
+| `--radius-md` | 18px | Not used (corner style setting) |
+| `--radius-lg` | 28px | Not used (corner style setting) |
+| `--radius-full` | pill | Toggle switch track only |
 
 ## Type
 

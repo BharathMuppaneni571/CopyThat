@@ -17,18 +17,23 @@ use uuid::Uuid;
 use crate::about::About;
 use crate::i18n::{t, tf};
 use crate::images;
+use crate::notes::{self, Note, NoteStore};
 use crate::settings::{CaptureMode, PanelData, SettingsAction, SettingsPanel};
 use crate::store::{self, Entry, EntryKind, Store};
 use crate::theme;
 
 const PREVIEW_CHARS: usize = 120;
 const TOOLTIP_CHARS: usize = 1000;
+/// Hover preview size: about four lines, narrower than the list.
+const TOOLTIP_LINES: f32 = 4.0;
+const TOOLTIP_W: f32 = 360.0;
 const STATUS_TTL: Duration = Duration::from_secs(5);
 /// Displayed thumbnail size limits (F2.4: about 64 px high).
 const THUMB_MAX_H: f32 = 64.0;
 const THUMB_MAX_W: f32 = 160.0;
 const SEARCH_ID: &str = "copythat-search";
 const EDITOR_ID: &str = "copythat-editor";
+const NOTE_TITLE_ID: &str = "copythat-note-title";
 const PAD_X: f32 = 12.0;
 const PAD_Y: f32 = 9.0;
 const FOOTER_H: f32 = 22.0;
@@ -37,7 +42,67 @@ const FOOTER_H: f32 = 22.0;
 pub enum View {
     List,
     AddEntry,
+    /// Write or edit a note (plain text for now; the rich editor window
+    /// replaces this in a later phase).
+    NoteEditor,
     Settings,
+}
+
+/// One row of the list: a copied entry or a note, by index into its store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Row {
+    Entry(usize),
+    Note(usize),
+}
+
+/// The section a row is listed under (headers are drawn between sections).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Section {
+    Notes,
+    PinnedEntries,
+    History,
+}
+
+/// Waiting for the user to confirm a delete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PendingDelete {
+    Entry(Uuid),
+    Note(Uuid),
+}
+
+/// Tabs of the list view. Pinned shows notes and copied items in separate
+/// sections; History shows only unpinned copied items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    History,
+    Pinned,
+    Notes,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 3] = [Tab::History, Tab::Pinned, Tab::Notes];
+
+    fn index(self) -> usize {
+        Tab::ALL.iter().position(|&t| t == self).unwrap_or(0)
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::History => t("History"),
+            Tab::Pinned => t("Pinned"),
+            Tab::Notes => t("Notes"),
+        }
+    }
+
+    /// Whether a copied entry belongs on this tab.
+    pub fn shows(self, entry: &Entry) -> bool {
+        match self {
+            Tab::History => !entry.pinned,
+            Tab::Pinned => entry.pinned,
+            Tab::Notes => false,
+        }
+    }
 }
 
 /// What the user asked for this frame.
@@ -52,6 +117,21 @@ pub enum UiAction {
     /// Save an edited entry (from the editor opened by `EditEntry`).
     UpdateEntry(Uuid, String),
     AddManual(String),
+    /// Create (`id` None) or update a note.
+    SaveNote {
+        id: Option<Uuid>,
+        title: String,
+        text: String,
+    },
+    TogglePinNote(Uuid),
+    /// Always confirmed first: notes are the user's own writing.
+    DeleteNote(Uuid),
+    /// Put the note's text on the clipboard (and paste, like Choose).
+    CopyNote(Uuid),
+    /// Open the note editor window on a note, or on a new note (None).
+    OpenNote(Option<Uuid>),
+    /// Make a new note from a text entry and open it in the editor.
+    NoteFromEntry(Uuid),
     Close,
     Settings(SettingsAction),
 }
@@ -59,6 +139,7 @@ pub enum UiAction {
 /// Read-only inputs for one frame.
 pub struct PopupData<'a> {
     pub store: &'a Store,
+    pub notes: &'a NoteStore,
     pub start_with_windows: Option<bool>,
     /// Shown in the footer, e.g. "Ctrl+Shift+V".
     pub popup_hotkey: String,
@@ -68,8 +149,18 @@ pub struct PopupData<'a> {
     pub ocr_pending: &'a std::collections::HashSet<uuid::Uuid>,
 }
 
+/// The row whose hover preview is shown (or about to be, after the delay).
+struct HoverPreview {
+    id: Uuid,
+    /// The row's rectangle this frame; the preview is attached to it.
+    row: egui::Rect,
+    since: Instant,
+}
+
 pub struct PopupUi {
     pub view: View,
+    /// Active list tab; kept while the app runs, so the popup reopens on it.
+    pub tab: Tab,
     pub query: String,
     pub selected: usize,
     pub editor: String,
@@ -79,13 +170,22 @@ pub struct PopupUi {
     pub about: About,
     focus_search: bool,
     pub focus_editor: bool,
+    /// Note editor: the title field (the body uses `editor`), and the note
+    /// being edited (None = a new note).
+    note_title: String,
+    editing_note: Option<Uuid>,
     scroll_to_selected: bool,
-    pending_delete: Option<Uuid>,
+    pending_delete: Option<PendingDelete>,
     status: Option<(String, Instant)>,
     select_id_after_refresh: Option<Uuid>,
-    // Filtered indices into `store.entries`, keyed by (generation, query).
-    cache_key: Option<(u64, String)>,
-    cache: Vec<usize>,
+    // Rows for the active tab (or the search), keyed by (history
+    // generation, notes generation, query, tab), plus every tab's count.
+    cache_key: Option<(u64, u64, String, Tab)>,
+    cache: Vec<Row>,
+    tab_counts: [usize; 3],
+    // Hover preview of a text row, and where it was drawn last frame.
+    preview: Option<HoverPreview>,
+    preview_rect: Option<egui::Rect>,
     // Thumbnail textures by image file name (None = failed to load).
     thumbs: HashMap<String, Option<egui::TextureHandle>>,
     // CopyThat logo for the header, with the mode it was loaded for.
@@ -96,6 +196,7 @@ impl PopupUi {
     pub fn new(panel: SettingsPanel) -> Self {
         Self {
             view: View::List,
+            tab: Tab::default(),
             query: String::new(),
             selected: 0,
             editor: String::new(),
@@ -104,12 +205,17 @@ impl PopupUi {
             about: About::default(),
             focus_search: false,
             focus_editor: false,
+            note_title: String::new(),
+            editing_note: None,
             scroll_to_selected: false,
             pending_delete: None,
             status: None,
             select_id_after_refresh: None,
             cache_key: None,
             cache: Vec::new(),
+            tab_counts: [0; 3],
+            preview: None,
+            preview_rect: None,
             thumbs: HashMap::new(),
             logo: None,
         }
@@ -126,6 +232,7 @@ impl PopupUi {
         self.focus_editor = view == View::AddEntry;
         self.about.open = false;
         self.editing_id = None;
+        self.close_preview();
     }
 
     pub fn set_status(&mut self, msg: impl Into<String>) {
@@ -145,15 +252,81 @@ impl PopupUi {
         }
     }
 
-    fn refresh_cache(&mut self, store: &Store) {
-        let key = (store.generation(), self.query.clone());
+    /// A search looks through every tab at once (grouped by section) instead
+    /// of only the active one.
+    fn searching(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
+
+    /// Switch the list to another tab and put the cursor back in the search.
+    /// Picking a tab while searching leaves the search for that tab.
+    pub fn set_tab(&mut self, tab: Tab) {
+        if self.tab != tab || self.searching() {
+            self.tab = tab;
+            self.query.clear();
+            self.selected = 0;
+            self.pending_delete = None;
+            self.close_preview();
+        }
+        self.scroll_to_selected = true;
+        self.focus_search = true;
+    }
+
+    /// Build the rows for the active tab, or for a search (which spans all
+    /// tabs: notes, then pinned entries, then history), and every tab's count.
+    fn refresh_cache(&mut self, store: &Store, notes: &NoteStore) {
+        let key = (
+            store.generation(),
+            notes.generation(),
+            self.query.clone(),
+            self.tab,
+        );
         if self.cache_key.as_ref() == Some(&key) {
             return;
         }
-        self.cache = store::filter_indices(&store.entries, &self.query);
+        let entries = store::filter_indices(&store.entries, &self.query);
+        let note_hits = notes::filter_notes(&notes.notes, &self.query);
+        let pinned_notes = note_hits.iter().filter(|&&i| notes.notes[i].pinned);
+        let count = |tab: Tab| {
+            entries
+                .iter()
+                .filter(|&&i| tab.shows(&store.entries[i]))
+                .count()
+        };
+        self.tab_counts = [
+            count(Tab::History),
+            count(Tab::Pinned) + pinned_notes.clone().count(),
+            note_hits.len(),
+        ];
+
+        let entry_rows = |tab: Option<Tab>| {
+            entries
+                .iter()
+                .filter(move |&&i| tab.is_none_or(|t| t.shows(&store.entries[i])))
+                .map(|&i| Row::Entry(i))
+        };
+        self.cache = if self.searching() {
+            note_hits
+                .iter()
+                .map(|&i| Row::Note(i))
+                .chain(entry_rows(None))
+                .collect()
+        } else {
+            match self.tab {
+                Tab::History => entry_rows(Some(Tab::History)).collect(),
+                Tab::Pinned => pinned_notes
+                    .map(|&i| Row::Note(i))
+                    .chain(entry_rows(Some(Tab::Pinned)))
+                    .collect(),
+                Tab::Notes => note_hits.iter().map(|&i| Row::Note(i)).collect(),
+            }
+        };
         self.cache_key = Some(key);
         if let Some(id) = self.select_id_after_refresh.take()
-            && let Some(pos) = self.cache.iter().position(|&i| store.entries[i].id == id)
+            && let Some(pos) = self
+                .cache
+                .iter()
+                .position(|&r| row_id(r, store, notes) == Some(id))
         {
             self.selected = pos;
             self.scroll_to_selected = true;
@@ -164,10 +337,41 @@ impl PopupUi {
         self.prune_thumbs(store);
     }
 
-    fn selected_entry<'a>(&self, store: &'a Store) -> Option<&'a Entry> {
-        self.cache
-            .get(self.selected)
-            .and_then(|&i| store.entries.get(i))
+    fn selected_row(&self) -> Option<Row> {
+        self.cache.get(self.selected).copied()
+    }
+
+    /// Open the note editor on a new, empty note.
+    pub fn start_new_note(&mut self) {
+        self.open_note_editor(None);
+    }
+
+    /// Open the in-popup plain-text note editor on `note`, or on a new note.
+    /// The note editor window is the normal way to write notes; this is the
+    /// fallback when that window cannot be opened.
+    pub fn open_note_editor(&mut self, note: Option<&Note>) {
+        self.editing_note = note.map(|n| n.id);
+        self.note_title = note.map(|n| n.title.clone()).unwrap_or_default();
+        self.editor = note.map(|n| n.text.clone()).unwrap_or_default();
+        self.view = View::NoteEditor;
+        self.focus_editor = true;
+        self.pending_delete = None;
+        self.close_preview();
+    }
+
+    /// The note being written, if the note editor is open, as a save
+    /// action. Used when leaving the editor any way other than Cancel, and
+    /// when the popup hides, so typed text is never lost.
+    pub fn take_note_draft(&mut self) -> Option<UiAction> {
+        if self.view != View::NoteEditor {
+            return None;
+        }
+        self.view = View::List;
+        Some(UiAction::SaveNote {
+            id: self.editing_note.take(),
+            title: std::mem::take(&mut self.note_title),
+            text: std::mem::take(&mut self.editor),
+        })
     }
 
     /// Draw the popup and return the actions for this frame.
@@ -181,15 +385,20 @@ impl PopupUi {
         {
             self.settings_panel.close_preview();
         }
-        self.refresh_cache(data.store);
-        self.handle_keys(&ctx, data.store, &mut actions);
+        self.refresh_cache(data.store, data.notes);
+        self.handle_keys(&ctx, data, &mut actions);
 
-        self.header(ui);
+        self.header(ui, &mut actions);
         ui.add_space(4.0);
-        self.status_lines(ui, data.store, &mut actions);
+        if self.view == View::List {
+            self.tab_bar(ui);
+            ui.add_space(4.0);
+        }
+        self.status_lines(ui, data, &mut actions);
         match self.view {
             View::List => self.list(ui, data, &mut actions),
             View::AddEntry => self.editor_view(ui, &mut actions),
+            View::NoteEditor => self.note_editor_view(ui, &mut actions),
             View::Settings => {
                 let on_storage = self.settings_panel.page == crate::settings::SettingsPage::Storage;
                 let panel_data = PanelData {
@@ -219,19 +428,19 @@ impl PopupUi {
 
     /// List keys are consumed before widgets see them, so the search box
     /// does not also react to Enter or the arrows.
-    fn handle_keys(&mut self, ctx: &egui::Context, store: &Store, out: &mut Vec<UiAction>) {
+    fn handle_keys(&mut self, ctx: &egui::Context, data: &PopupData<'_>, out: &mut Vec<UiAction>) {
         if self.about.open || self.settings_panel.preview_open() {
             return; // the modal handles Esc itself
         }
         let esc = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
 
-        if let Some(id) = self.pending_delete {
+        if let Some(pending) = self.pending_delete {
             let confirm = ctx.input_mut(|i| {
                 i.consume_key(Modifiers::NONE, Key::Delete)
                     || i.consume_key(Modifiers::NONE, Key::Enter)
             });
             if confirm {
-                out.push(UiAction::Delete(id));
+                out.push(pending.action());
                 self.pending_delete = None;
             } else if esc {
                 self.pending_delete = None;
@@ -248,6 +457,15 @@ impl PopupUi {
                 }
                 return;
             }
+            View::NoteEditor => {
+                // Esc keeps the note too (like Ctrl+Enter); only Cancel
+                // throws changes away.
+                let save = esc || ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter));
+                if save {
+                    self.leave_note_editor(out);
+                }
+                return;
+            }
             View::Settings => {
                 if esc {
                     self.back_to_list();
@@ -260,8 +478,12 @@ impl PopupUi {
             out.push(UiAction::Close);
             return;
         }
+        if let Some(tab) = tab_shortcut(ctx, self.tab) {
+            self.set_tab(tab);
+            return;
+        }
         let len = self.cache.len();
-        let (down, up, enter, pin, delete, edit) = ctx.input_mut(|i| {
+        let (down, up, enter, pin, delete, edit, to_note) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
@@ -269,6 +491,7 @@ impl PopupUi {
                 i.consume_key(Modifiers::COMMAND, Key::P),
                 i.consume_key(Modifiers::NONE, Key::Delete),
                 i.consume_key(Modifiers::COMMAND, Key::E),
+                i.consume_key(Modifiers::COMMAND, Key::N),
             )
         });
         if down && len > 0 {
@@ -279,26 +502,45 @@ impl PopupUi {
             self.selected = self.selected.saturating_sub(1);
             self.scroll_to_selected = true;
         }
-        let Some(entry) = self.selected_entry(store) else {
-            return;
-        };
-        let (id, pinned) = (entry.id, entry.pinned);
-        if pin {
-            out.push(UiAction::TogglePin(id));
-            self.select_id_after_refresh = Some(id);
-        }
-        if delete {
-            if pinned {
-                self.pending_delete = Some(id); // ask first (F7)
-            } else {
-                out.push(UiAction::Delete(id));
+        match self.selected_row() {
+            Some(Row::Entry(i)) => {
+                let entry = &data.store.entries[i];
+                let (id, pinned) = (entry.id, entry.pinned);
+                if pin {
+                    out.push(UiAction::TogglePin(id));
+                    self.select_id_after_refresh = Some(id);
+                }
+                if delete {
+                    if pinned {
+                        self.pending_delete = Some(PendingDelete::Entry(id)); // ask first (F7)
+                    } else {
+                        out.push(UiAction::Delete(id));
+                    }
+                }
+                if edit && entry.kind == EntryKind::Text {
+                    out.push(UiAction::EditEntry(id));
+                }
+                if to_note && entry.kind == EntryKind::Text {
+                    out.push(UiAction::NoteFromEntry(id));
+                }
+                if enter {
+                    out.push(UiAction::Choose(id));
+                }
             }
-        }
-        if edit && entry.kind == EntryKind::Text {
-            out.push(UiAction::EditEntry(id));
-        }
-        if enter {
-            out.push(UiAction::Choose(id));
+            Some(Row::Note(i)) => {
+                let note = &data.notes.notes[i];
+                if pin {
+                    out.push(UiAction::TogglePinNote(note.id));
+                    self.select_id_after_refresh = Some(note.id);
+                }
+                if delete {
+                    self.pending_delete = Some(PendingDelete::Note(note.id));
+                }
+                if edit || enter {
+                    out.push(UiAction::OpenNote(Some(note.id)));
+                }
+            }
+            None => {}
         }
     }
 
@@ -306,6 +548,21 @@ impl PopupUi {
         self.view = View::List;
         self.focus_search = true;
         self.editing_id = None;
+        self.editing_note = None;
+        self.close_preview();
+    }
+
+    /// Leave the note editor, keeping what was written.
+    fn leave_note_editor(&mut self, out: &mut Vec<UiAction>) {
+        if let Some(save) = self.take_note_draft() {
+            out.push(save);
+        }
+        self.back_to_list();
+    }
+
+    fn close_preview(&mut self) {
+        self.preview = None;
+        self.preview_rect = None;
     }
 
     fn save_editor(&mut self, out: &mut Vec<UiAction>) {
@@ -317,6 +574,7 @@ impl PopupUi {
             out.push(UiAction::UpdateEntry(id, std::mem::take(&mut self.editor)));
         } else {
             out.push(UiAction::AddManual(std::mem::take(&mut self.editor)));
+            self.tab = Tab::History; // new entries are unpinned
         }
         self.view = View::List;
         self.query.clear();
@@ -325,12 +583,30 @@ impl PopupUi {
         self.focus_search = true;
     }
 
-    fn toggle_view(&mut self, view: View) {
+    fn toggle_view(&mut self, view: View, out: &mut Vec<UiAction>) {
+        // Leaving the note editor any way keeps the note.
+        if self.view == View::NoteEditor {
+            self.leave_note_editor(out);
+            if view == View::NoteEditor {
+                return;
+            }
+        }
         if self.view == view {
             self.back_to_list();
+        } else if view == View::NoteEditor {
+            out.push(UiAction::OpenNote(None));
         } else {
             self.view = view;
             self.focus_editor = view == View::AddEntry;
+        }
+    }
+
+    /// "+" writes a note on the Notes tab and adds a history entry elsewhere.
+    fn plus_view(&self) -> View {
+        if self.tab == Tab::Notes && !self.searching() {
+            View::NoteEditor
+        } else {
+            View::AddEntry
         }
     }
 
@@ -339,7 +615,7 @@ impl PopupUi {
     /// Header row with exact geometry so everything shares one centre line:
     /// logo · search box · [+] [⚙] [i]. Empty header space (and the logo)
     /// drags the window.
-    fn header(&mut self, ui: &mut egui::Ui) {
+    fn header(&mut self, ui: &mut egui::Ui, out: &mut Vec<UiAction>) {
         const H: f32 = 40.0;
         const BTN: f32 = 32.0;
         const GAP: f32 = 6.0;
@@ -367,13 +643,23 @@ impl PopupUi {
         }
 
         // Round buttons from the right: i, ⚙, +.
+        let plus = if self.view == View::NoteEditor {
+            View::NoteEditor
+        } else {
+            self.plus_view()
+        };
+        let plus_tip = if plus == View::NoteEditor {
+            t("New note")
+        } else {
+            t("Add entry")
+        };
         let buttons: [(theme::IconPainter, &str, bool); 3] = [
             (theme::icon_info, t("About CopyThat"), self.about.open),
             (theme::icon_gear, t("Settings"), self.view == View::Settings),
             (
                 theme::icon_plus,
-                t("Add entry"),
-                self.view == View::AddEntry,
+                plus_tip,
+                matches!(self.view, View::AddEntry | View::NoteEditor),
             ),
         ];
         let mut x = rect.right();
@@ -387,10 +673,10 @@ impl PopupUi {
             self.about.open = true;
         }
         if clicked[1] {
-            self.toggle_view(View::Settings);
+            self.toggle_view(View::Settings, out);
         }
         if clicked[2] {
-            self.toggle_view(View::AddEntry);
+            self.toggle_view(plus, out);
         }
 
         // Search box fills the space between logo and buttons.
@@ -411,10 +697,10 @@ impl PopupUi {
         } else {
             Stroke::new(1.0, c.border_active)
         };
-        let pill = CornerRadius::same(theme::PILL);
-        ui.painter().rect_filled(rect, pill, c.surface);
+        let corner = CornerRadius::same(theme::control_radius());
+        ui.painter().rect_filled(rect, corner, c.surface);
         ui.painter()
-            .rect_stroke(rect, pill, stroke, StrokeKind::Inside);
+            .rect_stroke(rect, corner, stroke, StrokeKind::Inside);
         let icon = egui::Rect::from_center_size(
             pos2(rect.left() + 22.0, rect.center().y),
             vec2(16.0, 16.0),
@@ -434,7 +720,7 @@ impl PopupUi {
                 .id(id)
                 .frame(egui::Frame::NONE)
                 .margin(egui::Margin::ZERO)
-                .hint_text(t("Search clipboard history"))
+                .hint_text(t("Search history and notes"))
                 .font(font)
                 .interactive(enabled)
                 .desired_width(text_rect.width()),
@@ -449,9 +735,31 @@ impl PopupUi {
         }
     }
 
+    // ---------------------------------------------------------- tab bar
+
+    /// History · Pinned · Notes, each with its number of (search) matches.
+    fn tab_bar(&mut self, ui: &mut egui::Ui) {
+        let labels: Vec<String> = Tab::ALL
+            .iter()
+            .map(|&tab| format!("{}  {}", tab.label(), self.tab_counts[tab.index()]))
+            .collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        // While searching no tab is active: results come from all of them,
+        // and the counts show how many matches each tab holds.
+        let active = if self.searching() {
+            usize::MAX
+        } else {
+            self.tab.index()
+        };
+        if let Some(i) = theme::segmented(ui, "popup-tabs", &refs, active) {
+            self.set_tab(Tab::ALL[i]);
+        }
+    }
+
     // ------------------------------------------------------- status area
 
-    fn status_lines(&mut self, ui: &mut egui::Ui, store: &Store, out: &mut Vec<UiAction>) {
+    fn status_lines(&mut self, ui: &mut egui::Ui, data: &PopupData<'_>, out: &mut Vec<UiAction>) {
+        let store = data.store;
         match store.settings.capture_mode {
             CaptureMode::Paused => {
                 theme::warning(
@@ -471,21 +779,33 @@ impl PopupUi {
             }
             _ => {}
         }
-        if let Some(id) = self.pending_delete {
-            let title = store.get(id).map(row_title).unwrap_or_default();
+        if let Some(pending) = self.pending_delete {
+            let question = match pending {
+                PendingDelete::Entry(id) => tf(
+                    "Delete pinned entry \"{0}\"?",
+                    &[&store::truncate_chars(
+                        &store.get(id).map(row_title).unwrap_or_default(),
+                        40,
+                    )],
+                ),
+                PendingDelete::Note(id) => tf(
+                    "Delete note \"{0}\"?",
+                    &[&store::truncate_chars(
+                        &data.notes.get(id).map(note_title).unwrap_or_default(),
+                        40,
+                    )],
+                ),
+            };
             egui::Frame::new()
                 .fill(theme::p().card)
-                .corner_radius(CornerRadius::same(theme::RADIUS))
+                .corner_radius(CornerRadius::same(theme::panel_radius()))
                 .inner_margin(egui::Margin::same(8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(tf(
-                        "Delete pinned entry \"{0}\"?",
-                        &[&store::truncate_chars(&title, 40)],
-                    ));
+                    ui.label(question);
                     ui.horizontal(|ui| {
                         if ui.add(theme::danger_button(t("Delete"))).clicked() {
-                            out.push(UiAction::Delete(id));
+                            out.push(pending.action());
                             self.pending_delete = None;
                         }
                         if ui.add(theme::secondary_button(t("Cancel"))).clicked() {
@@ -511,11 +831,15 @@ impl PopupUi {
 
     fn footer(&self, ui: &mut egui::Ui, data: &PopupData<'_>) {
         let hint = match self.view {
+            View::List if self.tab == Tab::Notes && !self.searching() => tf(
+                "↑↓ select · Enter open · Ctrl+P pin · Del delete · Esc close · {0} toggles",
+                &[&data.popup_hotkey],
+            ),
             View::List => tf(
                 "↑↓ select · Enter copy · Ctrl+P pin · Ctrl+E edit · Del delete · Esc close · {0} toggles",
                 &[&data.popup_hotkey],
             ),
-            View::AddEntry => t("Ctrl+Enter save · Esc back").to_string(),
+            View::AddEntry | View::NoteEditor => t("Ctrl+Enter save · Esc back").to_string(),
             View::Settings => t("Esc back to the list").to_string(),
         };
         // The footer strip is also a drag handle for moving the window.
@@ -599,32 +923,101 @@ impl PopupUi {
         });
     }
 
+    /// Plain-text note editor: title, body, Save and Cancel. Leaving it any
+    /// way but Cancel keeps the note (see `take_note_draft`).
+    fn note_editor_view(&mut self, ui: &mut egui::Ui, out: &mut Vec<UiAction>) {
+        ui.add_space(4.0);
+        theme::section_title(
+            ui,
+            if self.editing_note.is_some() {
+                t("Edit note")
+            } else {
+                t("New note")
+            },
+        );
+        theme::muted(
+            ui,
+            t("Changes are kept when you leave the editor; Cancel discards them."),
+        );
+        ui.add_space(4.0);
+        let title = ui.add(
+            egui::TextEdit::singleline(&mut self.note_title)
+                .id(egui::Id::unique(NOTE_TITLE_ID))
+                .hint_text(t("Title"))
+                .font(theme::semibold(15.0))
+                .margin(egui::Margin::symmetric(10, 8))
+                .desired_width(f32::INFINITY),
+        );
+        // Enter in the title moves on to the body.
+        if title.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+            self.focus_editor = true;
+        }
+        ui.add_space(6.0);
+        let h = ui.available_height() - FOOTER_H - 48.0;
+        egui::ScrollArea::vertical().max_height(h).show(ui, |ui| {
+            let resp = ui.add(
+                egui::TextEdit::multiline(&mut self.editor)
+                    .id(egui::Id::unique(EDITOR_ID))
+                    .hint_text(t("Write your note…"))
+                    .desired_rows(12)
+                    .margin(egui::Margin::same(10))
+                    .desired_width(f32::INFINITY),
+            );
+            if self.focus_editor {
+                resp.request_focus();
+                self.focus_editor = false;
+            }
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let save = theme::primary_button(t("Save (Ctrl+Enter)")).min_size(vec2(150.0, 32.0));
+            if ui.add(save).clicked() {
+                self.leave_note_editor(out);
+            }
+            if ui
+                .add(theme::secondary_button(t("Cancel")).min_size(vec2(90.0, 32.0)))
+                .clicked()
+            {
+                self.note_title.clear();
+                self.editor.clear();
+                self.back_to_list();
+            }
+        });
+    }
+
     // --------------------------------------------------------------- list
 
     fn list(&mut self, ui: &mut egui::Ui, data: &PopupData<'_>, out: &mut Vec<UiAction>) {
         let store = data.store;
         let list_h = ui.available_height() - FOOTER_H;
+        let list_rect =
+            egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), list_h));
+        let mut hovered_row: Option<(Uuid, egui::Rect)> = None;
         if self.cache.is_empty() {
+            self.close_preview();
+            let (title, hint) = match self.tab {
+                _ if self.searching() => (t("No matches"), Some(t("Try a different search."))),
+                Tab::Notes => (t("No notes yet"), Some(t("Click + to write a note."))),
+                Tab::History => (
+                    t("No history yet"),
+                    Some(t("Copy some text, or click + to add an entry.")),
+                ),
+                Tab::Pinned => (
+                    t("No pinned items"),
+                    Some(t("Pin an entry with Ctrl+P to keep it here.")),
+                ),
+            };
             ui.allocate_ui(vec2(ui.available_width(), list_h), |ui| {
                 ui.add_space(40.0);
                 ui.vertical_centered(|ui| {
                     ui.label(
-                        RichText::new(if store.entries.is_empty() {
-                            t("No history yet")
-                        } else {
-                            t("No matches")
-                        })
-                        .font(theme::semibold(15.0))
-                        .color(theme::p().text),
+                        RichText::new(title)
+                            .font(theme::semibold(15.0))
+                            .color(theme::p().text),
                     );
-                    theme::muted(
-                        ui,
-                        if store.entries.is_empty() {
-                            t("Copy some text, or click + to add an entry.")
-                        } else {
-                            t("Try a different search.")
-                        },
-                    );
+                    if let Some(hint) = hint {
+                        theme::muted(ui, hint);
+                    }
                 });
             });
             return;
@@ -643,20 +1036,40 @@ impl PopupUi {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let width = ui.available_width();
                 let text_w = width - PAD_X * 2.0;
-                let mut shown_pinned_header = false;
-                let mut shown_history_header = false;
+                // Search results span all tabs and the Pinned tab holds
+                // notes and copied items, so both get section headers.
+                let searching = self.searching();
+                let headers = searching || self.tab == Tab::Pinned;
+                let mut last_section: Option<Section> = None;
                 for row in 0..self.cache.len() {
-                    let entry = &store.entries[self.cache[row]];
-
-                    // Section headers: "Pinned" before the first pinned entry,
-                    // "History" before the first unpinned entry.
-                    if entry.pinned && !shown_pinned_header {
-                        shown_pinned_header = true;
-                        section_header(ui, width, t("Pinned"), true);
-                    } else if !entry.pinned && !shown_history_header {
-                        shown_history_header = true;
-                        section_header(ui, width, t("History"), false);
+                    let section = row_section(self.cache[row], store);
+                    if headers && last_section != Some(section) {
+                        let pin: Option<theme::IconPainter> = Some(theme::icon_pin);
+                        let (label, icon, accent) = match section {
+                            Section::Notes => (t("Notes"), Some(theme::icon_note as _), !searching),
+                            Section::PinnedEntries if searching => (t("Pinned"), pin, true),
+                            Section::PinnedEntries => (t("Copied items"), pin, true),
+                            Section::History => (t("History"), None, false),
+                        };
+                        section_header(ui, width, label, icon, accent);
                     }
+                    last_section = Some(section);
+                    let i = match self.cache[row] {
+                        Row::Note(n) => {
+                            let note = &data.notes.notes[n];
+                            let (rect, hovered, action) =
+                                self.note_row(ui, note, row, width, now, scroll_to);
+                            if hovered {
+                                hovered_row = Some((note.id, rect));
+                            }
+                            if let Some(a) = action {
+                                row_actions.push(a);
+                            }
+                            continue;
+                        }
+                        Row::Entry(i) => i,
+                    };
+                    let entry = &store.entries[i];
                     let selected = row == self.selected;
                     let sub = sub_label(entry, now);
                     let c = theme::p();
@@ -846,14 +1259,11 @@ impl PopupUi {
                         resp.scroll_to_me(None);
                     }
                     let row_clicked = resp.clicked();
-                    let _ = resp.on_hover_ui(|ui| {
-                        ui.set_max_width(480.0);
-                        let tip = match entry.kind {
-                            EntryKind::Text => store::truncate_chars(&entry.text, TOOLTIP_CHARS),
-                            EntryKind::Image => row_title(entry),
-                        };
-                        ui.add(egui::Label::new(tip).wrap());
-                    });
+                    // Remember the hovered text row for the hover preview
+                    // (drawn after the list, attached to this row).
+                    if resp.hovered() && entry.kind == EntryKind::Text {
+                        hovered_row = Some((entry.id, rect));
+                    }
                     // Decide what was clicked: a button or the row itself.
                     if row_clicked {
                         let pointer = ui.input(|i| i.pointer.interact_pos());
@@ -862,7 +1272,7 @@ impl PopupUi {
                         if let Some((_, action)) = hit {
                             match action {
                                 UiAction::Delete(id) if entry.pinned => {
-                                    self.pending_delete = Some(*id);
+                                    self.pending_delete = Some(PendingDelete::Entry(*id));
                                 }
                                 other => row_actions.push(other.clone()),
                             }
@@ -878,6 +1288,264 @@ impl PopupUi {
             out.push(UiAction::Choose(id));
         }
         out.extend(row_actions);
+        self.hover_preview(ui, data, hovered_row, list_rect);
+    }
+
+    /// One note row: title, first line of the body, and "Pinned · 2 min
+    /// ago". Clicking opens the note; the hover buttons pin, copy and
+    /// delete it. Returns the row rect, whether it is hovered, and the
+    /// action of a clicked button (opening is handled here).
+    fn note_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        note: &Note,
+        row: usize,
+        width: f32,
+        now: chrono::DateTime<Utc>,
+        scroll_to: bool,
+    ) -> (egui::Rect, bool, Option<UiAction>) {
+        let c = theme::p();
+        let text_w = width - PAD_X * 2.0;
+        let selected = row == self.selected;
+        let one_line = |ui: &egui::Ui, text: String, font: egui::FontId, color| {
+            let mut job =
+                egui::text::LayoutJob::single_section(text, egui::TextFormat::simple(font, color));
+            job.wrap = egui::text::TextWrapping {
+                max_width: text_w,
+                max_rows: 1,
+                break_anywhere: true,
+                overflow_character: Some('…'),
+            };
+            ui.fonts_mut(|f| f.layout_job(job))
+        };
+        let title_g = one_line(ui, note_title(note), theme::semibold(14.5), c.text);
+        // The first body line that is not already the title.
+        let body = note
+            .text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .find(|l| Some(*l) != note.display_title())
+            .map(|l| store::truncate_chars(l, PREVIEW_CHARS))
+            .unwrap_or_default();
+        let body_g =
+            (!body.is_empty()).then(|| one_line(ui, body, theme::regular(13.5), c.text_muted));
+        let mut sub = Vec::new();
+        if note.pinned {
+            sub.push(t("Pinned").to_string());
+        }
+        sub.push(store::relative_time(note.updated_at, now));
+        let sub_color = if note.pinned {
+            c.accent_text
+        } else {
+            c.text_muted
+        };
+        let sub_g = ui
+            .painter()
+            .layout_no_wrap(sub.join(" · "), theme::regular(12.0), sub_color);
+
+        let body_h = body_g.as_ref().map_or(0.0, |g| g.size().y + 2.0);
+        let h = PAD_Y + title_g.size().y + body_h + 4.0 + sub_g.size().y + PAD_Y;
+        let (rect, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
+        let mut buttons: Vec<(egui::Rect, UiAction)> = Vec::new();
+        if ui.is_rect_visible(rect) {
+            let p = ui.painter();
+            let bg = match (note.pinned, selected, resp.hovered()) {
+                (true, _, _) => c.accent_soft,
+                (false, true, _) => c.card,
+                (false, false, true) => c.card_hover,
+                _ => c.surface,
+            };
+            p.rect_filled(rect, CornerRadius::ZERO, bg);
+            if selected {
+                let bar = egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height()));
+                p.rect_filled(bar, CornerRadius::same(2), c.accent);
+            }
+            let x = rect.left() + PAD_X;
+            let mut y = rect.top() + PAD_Y;
+            let title_h = title_g.size().y;
+            p.galley(pos2(x, y), title_g, c.text);
+            y += title_h;
+            if let Some(g) = body_g {
+                p.galley(pos2(x, y + 2.0), g, c.text_muted);
+                y += body_h;
+            }
+            p.galley(pos2(x, y + 4.0), sub_g, sub_color);
+            p.line_segment(
+                [
+                    pos2(rect.left() + PAD_X, rect.bottom() - 0.5),
+                    pos2(rect.right() - PAD_X, rect.bottom() - 0.5),
+                ],
+                Stroke::new(1.0, c.border),
+            );
+
+            // Hover buttons, right to left: delete, copy, pin (same scheme
+            // as history rows: painted here, hit-tested on click).
+            if resp.hovered() || selected {
+                let (size, gap) = (22.0, 4.0);
+                let cy = rect.center().y;
+                let bg_w = 3.0 * (size + gap) + 10.0;
+                p.rect_filled(
+                    egui::Rect::from_min_max(
+                        pos2(rect.right() - PAD_X - bg_w, rect.top() + 1.0),
+                        pos2(rect.right(), rect.bottom() - 1.0),
+                    ),
+                    CornerRadius::ZERO,
+                    bg,
+                );
+                let pointer = ui.input(|i| i.pointer.hover_pos());
+                let pin_tip = if note.pinned { t("Unpin") } else { t("Pin") };
+                let items: [(theme::IconPainter, &str, UiAction); 3] = [
+                    (
+                        theme::icon_trash,
+                        t("Delete"),
+                        UiAction::DeleteNote(note.id),
+                    ),
+                    (theme::icon_copy, t("Copy"), UiAction::CopyNote(note.id)),
+                    (theme::icon_pin, pin_tip, UiAction::TogglePinNote(note.id)),
+                ];
+                let mut bx = rect.right() - PAD_X;
+                for (paint, tip, action) in items {
+                    bx -= size;
+                    let r =
+                        egui::Rect::from_center_size(pos2(bx + size / 2.0, cy), vec2(size, size));
+                    paint_row_button(ui, r, paint, pointer, tip);
+                    buttons.push((r, action));
+                    bx -= gap;
+                }
+            }
+        }
+        if resp.hovered() && self.selected != row {
+            self.selected = row;
+        }
+        if selected && scroll_to {
+            resp.scroll_to_me(None);
+        }
+        let mut action = None;
+        if resp.clicked() {
+            let pointer = ui.input(|i| i.pointer.interact_pos());
+            match pointer.and_then(|pos| buttons.iter().find(|(r, _)| r.contains(pos))) {
+                // Deleting a note always asks first.
+                Some((_, UiAction::DeleteNote(id))) => {
+                    self.pending_delete = Some(PendingDelete::Note(*id));
+                }
+                Some((_, a)) => {
+                    action = Some(a.clone());
+                    if matches!(a, UiAction::TogglePinNote(_)) {
+                        self.select_id_after_refresh = Some(note.id);
+                    }
+                }
+                None => {
+                    self.selected = row;
+                    action = Some(UiAction::OpenNote(Some(note.id)));
+                }
+            }
+        }
+        (rect, resp.hovered(), action)
+    }
+
+    /// Compact hover preview of a text entry: at most TOOLTIP_LINES lines,
+    /// attached to the row's bottom edge (or top edge near the bottom of the
+    /// list) so the pointer can move straight into it without touching other
+    /// rows. Over the preview the mouse wheel scrolls the preview, not the
+    /// list. It closes when the pointer is over neither the row nor itself.
+    fn hover_preview(
+        &mut self,
+        ui: &mut egui::Ui,
+        data: &PopupData<'_>,
+        hovered_row: Option<(Uuid, egui::Rect)>,
+        list_rect: egui::Rect,
+    ) {
+        let ctx = ui.ctx().clone();
+        let pointer = ctx.pointer_hover_pos();
+        let over_preview =
+            matches!((pointer, self.preview_rect), (Some(p), Some(r)) if r.contains(p));
+        match hovered_row {
+            Some((id, rect)) => match &mut self.preview {
+                Some(p) if p.id == id => p.row = rect,
+                _ => {
+                    self.preview = Some(HoverPreview {
+                        id,
+                        row: rect,
+                        since: Instant::now(),
+                    })
+                }
+            },
+            None if over_preview => {} // keep it while the pointer is inside
+            None => self.preview = None,
+        }
+        let Some(p) = &self.preview else {
+            self.preview_rect = None;
+            return;
+        };
+        // A text entry, or a note (title on the first line).
+        let full_text = data.store.get(p.id).map(|e| e.text.clone()).or_else(|| {
+            data.notes.get(p.id).map(|n| match n.title.trim() {
+                "" => n.text.clone(),
+                title => format!("{title}\n{}", n.text),
+            })
+        });
+        let Some(full_text) = full_text else {
+            self.preview = None;
+            self.preview_rect = None;
+            return;
+        };
+        let delay = Duration::from_secs_f32(ui.style().interaction.tooltip_delay);
+        let waited = p.since.elapsed();
+        if waited < delay {
+            ctx.request_repaint_after(delay - waited);
+            self.preview_rect = None;
+            return;
+        }
+
+        let font = theme::regular(12.5);
+        let line_h = ui.fonts_mut(|f| f.row_height(&font));
+        let margin = 8.0;
+        let max_h = line_h * TOOLTIP_LINES + margin * 2.0;
+        // Below the row if it fits inside the list, otherwise above it.
+        // Overlap the row by 2 px so there is no gap to cross.
+        let below = p.row.bottom() + max_h <= list_rect.bottom();
+        let (pos, pivot) = if below {
+            (
+                pos2(p.row.left() + PAD_X, p.row.bottom() - 2.0),
+                egui::Align2::LEFT_TOP,
+            )
+        } else {
+            (
+                pos2(p.row.left() + PAD_X, p.row.top() + 2.0),
+                egui::Align2::LEFT_BOTTOM,
+            )
+        };
+        let c = theme::p();
+        let text = store::truncate_chars(&full_text, TOOLTIP_CHARS);
+        let width = TOOLTIP_W.min(p.row.width() - PAD_X * 2.0);
+        let area = egui::Area::new(egui::Id::unique("copythat-hover-preview"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos)
+            .pivot(pivot)
+            .interactable(true)
+            .show(&ctx, |ui| {
+                egui::Frame::new()
+                    .fill(c.card)
+                    .stroke(Stroke::new(1.0, c.border_strong))
+                    .corner_radius(CornerRadius::same(theme::panel_radius()))
+                    .inner_margin(egui::Margin::same(margin as i8))
+                    .shadow(theme::shadow(&c))
+                    .show(ui, |ui| {
+                        ui.set_width(width);
+                        egui::ScrollArea::vertical()
+                            .id_salt(p.id)
+                            .max_height(line_h * TOOLTIP_LINES)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(RichText::new(text).font(font).color(c.text))
+                                        .wrap(),
+                                );
+                            });
+                    });
+            });
+        self.preview_rect = Some(area.response.rect);
     }
 
     // ---------------------------------------------------------- textures
@@ -920,6 +1588,26 @@ impl PopupUi {
     }
 }
 
+/// Tab switching keys: Ctrl+Tab / Ctrl+Shift+Tab cycle (real Ctrl on every
+/// OS, since Cmd+Tab belongs to macOS), and Ctrl/Cmd+1, 2, 3 jump.
+fn tab_shortcut(ctx: &egui::Context, current: Tab) -> Option<Tab> {
+    let n = Tab::ALL.len();
+    let i = current.index();
+    ctx.input_mut(|inp| {
+        // Shift first: `consume_key` ignores an extra Shift.
+        if inp.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab) {
+            return Some(Tab::ALL[(i + n - 1) % n]);
+        }
+        if inp.consume_key(Modifiers::CTRL, Key::Tab) {
+            return Some(Tab::ALL[(i + 1) % n]);
+        }
+        [Key::Num1, Key::Num2, Key::Num3]
+            .iter()
+            .position(|&k| inp.consume_key(Modifiers::COMMAND, k))
+            .map(|j| Tab::ALL[j])
+    })
+}
+
 /// Up to two lines of the 120-character preview, "…" when cut.
 fn title_galley(ui: &egui::Ui, entry: &Entry, width: f32) -> Arc<Galley> {
     let mut job = egui::text::LayoutJob::single_section(
@@ -960,19 +1648,26 @@ fn sub_label(entry: &Entry, now: chrono::DateTime<Utc>) -> String {
     parts.join(" · ")
 }
 
-/// Compact section header ("Pinned", "History") inside the scroll area.
-/// If `pinned` is true, a pin icon is drawn before the label.
-fn section_header(ui: &mut egui::Ui, width: f32, label: &str, pinned: bool) {
+/// Compact section header ("Notes", "Pinned", "History") inside the scroll
+/// area, with an optional icon before the label. `accent` tints the icon
+/// and label with the accent colour (pinned groups).
+fn section_header(
+    ui: &mut egui::Ui,
+    width: f32,
+    label: &str,
+    icon: Option<theme::IconPainter>,
+    accent: bool,
+) {
     let c = theme::p();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         p.rect_filled(rect, CornerRadius::ZERO, c.surface);
         let mut tx = rect.left() + PAD_X;
-        if pinned {
+        if let Some(paint) = icon {
             let ir =
                 egui::Rect::from_center_size(pos2(tx + 6.0, rect.center().y), vec2(12.0, 12.0));
-            theme::icon_pin(ui, ir, c.accent);
+            paint(ui, ir, if accent { c.accent } else { c.text_muted });
             tx += 18.0;
         }
         p.text(
@@ -980,7 +1675,7 @@ fn section_header(ui: &mut egui::Ui, width: f32, label: &str, pinned: bool) {
             egui::Align2::LEFT_CENTER,
             label,
             theme::semibold(11.5),
-            if pinned { c.accent_text } else { c.text_muted },
+            if accent { c.accent_text } else { c.text_muted },
         );
         p.line_segment(
             [
@@ -990,6 +1685,40 @@ fn section_header(ui: &mut egui::Ui, width: f32, label: &str, pinned: bool) {
             Stroke::new(1.0, c.border),
         );
     }
+}
+
+impl PendingDelete {
+    /// The action that carries out the confirmed delete.
+    fn action(self) -> UiAction {
+        match self {
+            Self::Entry(id) => UiAction::Delete(id),
+            Self::Note(id) => UiAction::DeleteNote(id),
+        }
+    }
+}
+
+/// Stable id of a row's entry or note.
+fn row_id(row: Row, store: &Store, notes: &NoteStore) -> Option<Uuid> {
+    match row {
+        Row::Entry(i) => store.entries.get(i).map(|e| e.id),
+        Row::Note(i) => notes.notes.get(i).map(|n| n.id),
+    }
+}
+
+fn row_section(row: Row, store: &Store) -> Section {
+    match row {
+        Row::Note(_) => Section::Notes,
+        Row::Entry(i) if store.entries[i].pinned => Section::PinnedEntries,
+        Row::Entry(_) => Section::History,
+    }
+}
+
+/// A note's title as shown: its title, else its first line, else
+/// "Untitled note".
+fn note_title(note: &Note) -> String {
+    note.display_title()
+        .map(str::to_string)
+        .unwrap_or_else(|| t("Untitled note").to_string())
 }
 
 /// "Image 1920×1080 · 1.2 MB" for images, the preview for text.
@@ -1017,10 +1746,11 @@ fn paint_row_button(
 ) {
     let c = theme::p();
     let hovered = pointer.is_some_and(|p| rect.contains(p));
-    let radius = rect.width().min(rect.height()) / 2.0;
+    // Inset 2 px inside the row, so 2 px less rounded than other controls.
+    let corner = CornerRadius::same(theme::nested(theme::control_radius(), 2));
     let painter = ui.painter();
     if hovered {
-        painter.circle_filled(rect.center(), radius, c.card_hover);
+        painter.rect_filled(rect, corner, c.card_hover);
         // Tooltip: paint a small label below the button.
         let font = theme::regular(11.0);
         let galley = painter.layout_no_wrap(tooltip.to_string(), font, c.text);
@@ -1043,6 +1773,17 @@ fn paint_row_button(
 mod tests {
     use super::*;
     use crate::store::Source;
+
+    #[test]
+    fn tabs_split_pinned_and_unpinned() {
+        let mut e = Entry::new_text("x".into(), Source::Manual);
+        assert!(Tab::History.shows(&e));
+        assert!(!Tab::Pinned.shows(&e));
+        e.pinned = true;
+        assert!(!Tab::History.shows(&e));
+        assert!(Tab::Pinned.shows(&e));
+        assert!(!Tab::Notes.shows(&e));
+    }
 
     #[test]
     fn sub_labels() {

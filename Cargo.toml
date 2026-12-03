@@ -1,7 +1,9 @@
 [package]
 name = "copythat"
-version = "0.0.4"
+version = "0.0.5"
 edition = "2024"
+# `cargo run` starts CopyThat; `copythat-note-editor` is the Linux editor.
+default-run = "copythat"
 description = "Cross-platform clipboard history manager with pinned snippets"
 license = "MIT"
 homepage = "https://github.com/BharathMuppaneni571/CopyThat"
@@ -30,6 +32,9 @@ tray-icon = { version = "0.27.0", default-features = false }
 tract-onnx = "0.21"
 ureq = { version = "3", features = ["platform-verifier"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
+wry = "0.58.2"
+tao = "0.38.0"
+base64 = "0.23.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Registry", "Win32_UI_Shell", "Win32_Graphics_Dwm", "Win32_Globalization"] }
@@ -65,6 +70,7 @@ priority = "optional"
 depends = "$auto"
 assets = [
     ["target/release/copythat", "usr/bin/", "755"],
+    ["target/release/copythat-note-editor", "usr/bin/", "755"],
     ["packaging/copythat.desktop", "usr/share/applications/", "644"],
     ["assets/icon.png", "usr/share/icons/hicolor/256x256/apps/copythat.png", "644"],
 ]
@@ -72,6 +78,7 @@ assets = [
 [package.metadata.generate-rpm]
 assets = [
     { source = "target/release/copythat", dest = "/usr/bin/copythat", mode = "0755" },
+    { source = "target/release/copythat-note-editor", dest = "/usr/bin/copythat-note-editor", mode = "0755" },
     { source = "packaging/copythat.desktop", dest = "/usr/share/applications/copythat.desktop", mode = "0644" },
     { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/copythat.png", mode = "0644" },
 ]

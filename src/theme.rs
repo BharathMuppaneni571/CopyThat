@@ -3,13 +3,13 @@
 //!
 //! The look follows the BreysonLabs website's "Showcase" style
 //! (https://breysonlabs.in): near-black ink for primary actions, one green
-//! accent, soft grey surfaces, generous rounding and pill buttons, in a
+//! accent, soft grey surfaces, and corners that match the window, in a
 //! light and a dark variant. The popup follows the Windows app light/dark
 //! setting. The navy/teal CopyThat logo stays the app's own mark.
 
 use std::sync::Arc;
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Rect,
@@ -260,14 +260,107 @@ pub fn is_dark() -> bool {
 
 // ----------------------------------------------------------------- radii
 
-/// Inputs, spinners, banners, sidebar items (site `--radius-sm`).
-pub const RADIUS: u8 = 12;
-/// Cards and the popup's inner panels (site `--radius-md`).
-pub const RADIUS_MD: u8 = 18;
-/// Dialogs (site `--radius-lg`).
-pub const RADIUS_LG: u8 = 28;
-/// Pills: large enough to round any control here fully (site `--radius-full`).
+/// Large enough to round any control here fully (a capsule, or a circle for
+/// a square control). egui clamps it to half the shorter side.
 pub const PILL: u8 = 255;
+
+/// Corner style, picked in Settings → Appearance. The popup window draws
+/// its own shape (it is transparent), so the window corner follows too.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum CornerStyle {
+    /// Apple's current look (macOS 26 / iOS 26): capsule buttons and fields,
+    /// circular icon buttons, generously rounded window and cards.
+    #[default]
+    Rounded,
+    /// Windows 11: 8 px everywhere, the same as its own window corner.
+    Standard,
+    /// Sharp and minimal: square window, barely rounded controls.
+    Square,
+}
+
+impl CornerStyle {
+    pub const ALL: [CornerStyle; 3] = [Self::Rounded, Self::Standard, Self::Square];
+
+    fn shape(self) -> Shape {
+        match self {
+            Self::Rounded => Shape {
+                window: 16,
+                panel: 12,
+                control: PILL,
+            },
+            Self::Standard => Shape {
+                window: 8,
+                panel: 8,
+                control: 8,
+            },
+            Self::Square => Shape {
+                window: 0,
+                panel: 2,
+                control: 2,
+            },
+        }
+    }
+
+    fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Standard,
+            2 => Self::Square,
+            _ => Self::Rounded,
+        }
+    }
+}
+
+/// Corner radii of one style.
+#[derive(Clone, Copy)]
+struct Shape {
+    /// The popup window and dialogs in it.
+    window: u8,
+    /// Cards, banners, inputs, sidebar items, the hover preview.
+    panel: u8,
+    /// Buttons, icon buttons, the search box, tabs, badges, swatches.
+    control: u8,
+}
+
+static CORNERS: AtomicU8 = AtomicU8::new(0);
+
+/// Switch the corner style; call [`apply_visuals`] afterwards.
+pub fn set_corners(style: CornerStyle) {
+    CORNERS.store(style.as_u8(), Ordering::Relaxed);
+}
+
+pub fn corners() -> CornerStyle {
+    CornerStyle::from_u8(CORNERS.load(Ordering::Relaxed))
+}
+
+/// Popup window corner (and dialogs inside it).
+pub fn window_radius() -> u8 {
+    corners().shape().window
+}
+
+/// Cards, banners, inputs, sidebar items.
+pub fn panel_radius() -> u8 {
+    corners().shape().panel
+}
+
+/// Buttons, icon buttons, the search box, tabs, badges, swatches.
+pub fn control_radius() -> u8 {
+    corners().shape().control
+}
+
+/// Radius for a shape inset by `inset` px inside one with radius `outer`,
+/// so the two curves stay parallel. A capsule stays a capsule.
+pub fn nested(outer: u8, inset: u8) -> u8 {
+    if outer == PILL {
+        PILL
+    } else {
+        outer.saturating_sub(inset)
+    }
+}
 
 // ------------------------------------------------------------------ fonts
 
@@ -358,8 +451,8 @@ pub fn apply_visuals(ctx: &egui::Context) {
     v.error_fg_color = c.err;
     v.selection.bg_fill = c.selection;
     v.selection.stroke = Stroke::new(1.0, c.accent);
-    v.window_corner_radius = CornerRadius::same(RADIUS_MD);
-    v.menu_corner_radius = CornerRadius::same(RADIUS);
+    v.window_corner_radius = CornerRadius::same(window_radius());
+    v.menu_corner_radius = CornerRadius::same(panel_radius());
     v.window_stroke = Stroke::new(1.0, c.border);
     v.window_shadow = shadow(&c);
     v.popup_shadow = Shadow {
@@ -368,7 +461,7 @@ pub fn apply_visuals(ctx: &egui::Context) {
         spread: 0,
         color: c.shadow,
     };
-    let r = CornerRadius::same(RADIUS);
+    let r = CornerRadius::same(panel_radius());
     for w in [
         &mut v.widgets.noninteractive,
         &mut v.widgets.inactive,
@@ -430,7 +523,7 @@ pub fn card() -> egui::Frame {
     egui::Frame::new()
         .fill(c.surface)
         .stroke(Stroke::new(1.0, c.border))
-        .corner_radius(CornerRadius::same(RADIUS_MD))
+        .corner_radius(CornerRadius::same(panel_radius()))
         .inner_margin(Margin::same(18))
 }
 
@@ -457,7 +550,7 @@ pub fn hairline(ui: &mut Ui) {
 
 // ---------------------------------------------------------------- buttons
 
-/// Primary pill button: ink fill, on-ink semibold label (the website's
+/// Primary button: ink fill, on-ink semibold label (the website's
 /// black "Contact Team" / "Explore Applications" buttons). One per view.
 pub fn primary_button(text: &str) -> egui::Button<'static> {
     let c = p();
@@ -468,22 +561,22 @@ pub fn primary_button(text: &str) -> egui::Button<'static> {
     )
     .fill(c.ink)
     .stroke(Stroke::NONE)
-    .corner_radius(CornerRadius::same(PILL))
+    .corner_radius(CornerRadius::same(control_radius()))
     .min_size(vec2(0.0, 32.0))
 }
 
-/// Secondary pill button: surface fill, `border_strong` outline (the
+/// Secondary button: surface fill, `border_strong` outline (the
 /// website's outlined "Google Play" button).
 pub fn secondary_button(text: &str) -> egui::Button<'static> {
     let c = p();
     egui::Button::new(egui::RichText::new(text.to_string()).color(c.text))
         .fill(c.surface)
         .stroke(Stroke::new(1.0, c.border_strong))
-        .corner_radius(CornerRadius::same(PILL))
+        .corner_radius(CornerRadius::same(control_radius()))
         .min_size(vec2(0.0, 32.0))
 }
 
-/// Destructive pill button: error-red fill with a white label, for confirms
+/// Destructive button: error-red fill with a white label, for confirms
 /// that delete data.
 pub fn danger_button(text: &str) -> egui::Button<'static> {
     // Soft tint instead of solid red: still clearly destructive, less loud.
@@ -500,7 +593,7 @@ pub fn danger_button(text: &str) -> egui::Button<'static> {
     )
     .fill(fill)
     .stroke(Stroke::NONE)
-    .corner_radius(CornerRadius::same(PILL))
+    .corner_radius(CornerRadius::same(control_radius()))
     .min_size(vec2(0.0, 32.0))
 }
 
@@ -556,8 +649,8 @@ pub fn toggle_row(ui: &mut Ui, label: &str, hint: Option<&str>, on: &mut bool) -
     changed
 }
 
-/// Equal-width segmented control in a pill: the selected segment is an ink
-/// pill with on-ink text, the rest sit on the card grey. Returns the newly
+/// Equal-width segmented control: the selected segment is an ink block
+/// with on-ink text, the rest sit on the card grey. Returns the newly
 /// clicked index, if any.
 /// `id_salt` must be unique among segmented controls on the same screen.
 pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -> Option<usize> {
@@ -570,7 +663,7 @@ pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -
     let seg_w = inner.width() / labels.len() as f32;
     let mut clicked = None;
     let painter = ui.painter().clone();
-    painter.rect_filled(rect, CornerRadius::same(PILL), c.card);
+    painter.rect_filled(rect, CornerRadius::same(control_radius()), c.card);
     for (i, label) in labels.iter().enumerate() {
         let r = Rect::from_min_size(
             pos2(inner.left() + seg_w * i as f32, inner.top()),
@@ -587,11 +680,11 @@ pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -
             (None, c.text, regular(14.0))
         };
         if let Some(fill) = fill {
-            painter.rect_filled(r, CornerRadius::same(PILL), fill);
+            painter.rect_filled(r, CornerRadius::same(nested(control_radius(), 3)), fill);
         }
         painter.text(r.center(), egui::Align2::CENTER_CENTER, *label, font, color);
         if resp.has_focus() {
-            focus_ring(ui, r, 14);
+            focus_ring(ui, r, nested(control_radius(), 3));
         }
         if resp.clicked() && i != selected {
             clicked = Some(i);
@@ -615,7 +708,7 @@ pub fn spinner(
     let frame = egui::Frame::new()
         .fill(c.surface)
         .stroke(Stroke::new(1.0, c.border_active))
-        .corner_radius(CornerRadius::same(RADIUS))
+        .corner_radius(CornerRadius::same(panel_radius()))
         .inner_margin(Margin::symmetric(10, 2));
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -687,7 +780,7 @@ pub fn warning(ui: &mut Ui, text: &str) {
     let c = p();
     egui::Frame::new()
         .fill(c.warn_bg)
-        .corner_radius(CornerRadius::same(RADIUS))
+        .corner_radius(CornerRadius::same(panel_radius()))
         .inner_margin(Margin::symmetric(10, 7))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -703,7 +796,7 @@ pub fn warning(ui: &mut Ui, text: &str) {
         });
 }
 
-/// Small round icon button (info, plus, settings) like the design's ⓘ.
+/// Small square icon button (info, plus, settings) with window-matched corners.
 /// Draws an icon into a rect in a colour.
 pub type IconPainter = fn(&Ui, Rect, Color32);
 
@@ -723,15 +816,15 @@ pub fn icon_button_at(
         Sense::click(),
     );
     let color = if selected { c.on_ink } else { c.ink };
-    let radius = rect.width().min(rect.height()) / 2.0;
+    let corner = CornerRadius::same(control_radius());
     let painter = ui.painter();
     if selected {
-        painter.circle_filled(rect.center(), radius, c.ink);
+        painter.rect_filled(rect, corner, c.ink);
     } else if resp.hovered() {
-        painter.circle_filled(rect.center(), radius, c.card_hover);
+        painter.rect_filled(rect, corner, c.card_hover);
     }
     if resp.has_focus() {
-        painter.circle_stroke(rect.center(), radius + 2.0, Stroke::new(2.0, c.accent));
+        focus_ring(ui, rect, control_radius());
     }
     paint(
         ui,
@@ -844,6 +937,32 @@ pub fn icon_pin(ui: &Ui, r: Rect, color: Color32) {
     ui.painter().line_segment([rot(0.0, 1.5), rot(0.0, 8.0)], s);
 }
 
+/// Notepad: a page with a folded top-right corner and three text lines.
+pub fn icon_note(ui: &Ui, r: Rect, color: Color32) {
+    let s = Stroke::new(1.3, color);
+    let k = r.width().min(r.height()) / 16.0;
+    let c = r.center();
+    let at = |x: f32, y: f32| c + vec2(x, y) * k;
+    let page = [
+        at(-6.0, -8.0),
+        at(2.5, -8.0),
+        at(6.0, -4.5),
+        at(6.0, 8.0),
+        at(-6.0, 8.0),
+    ];
+    for i in 0..page.len() {
+        ui.painter()
+            .line_segment([page[i], page[(i + 1) % page.len()]], s);
+    }
+    // Folded corner.
+    ui.painter().line_segment([at(2.5, -8.0), at(2.5, -4.5)], s);
+    ui.painter().line_segment([at(2.5, -4.5), at(6.0, -4.5)], s);
+    // Text lines.
+    for (y, end) in [(-1.5, 3.0), (1.75, 3.0), (5.0, 0.5)] {
+        ui.painter().line_segment([at(-3.0, y), at(end, y)], s);
+    }
+}
+
 pub fn icon_image(ui: &Ui, r: Rect, color: Color32) {
     let s = Stroke::new(1.3, color);
     ui.painter()
@@ -948,6 +1067,21 @@ pub fn icon_edit(ui: &Ui, r: Rect, color: Color32) {
     p.line_segment([bot_left + off, tip], s);
     // Top cap
     p.line_segment([top_right, top_right + off], s);
+}
+
+/// Copy icon: two overlapping pages (front one full, back one peeking out).
+pub fn icon_copy(ui: &Ui, r: Rect, color: Color32) {
+    let s = Stroke::new(1.4, color);
+    let w = r.width().min(r.height());
+    let page = vec2(w * 0.55, w * 0.65);
+    let corner = CornerRadius::same(2);
+    let p = ui.painter();
+    let front = Rect::from_min_size(r.center() - page * 0.5 + vec2(w * 0.1, w * 0.1), page);
+    p.rect_stroke(front, corner, s, StrokeKind::Middle);
+    // Back page: only the top and left edges show behind the front one.
+    let back = front.translate(vec2(-w * 0.22, -w * 0.22));
+    p.line_segment([back.left_bottom(), back.left_top()], s);
+    p.line_segment([back.left_top(), back.right_top()], s);
 }
 
 pub fn icon_warning(ui: &Ui, r: Rect) {

@@ -18,6 +18,8 @@ use copythat::app::{AppDeps, AppEvent, CopyThatApp, WINDOW_SIZE};
 use copythat::clipboard::{self, ClipEvent, WatcherCmd, WatcherShared};
 use copythat::hotkey::{Hotkeys, Slot};
 use copythat::images;
+use copythat::init_logging;
+use copythat::notes::{self, NoteStore, NotesLoad};
 use copythat::platform::{self as win32, WindowHandle};
 use copythat::settings::CaptureMode;
 use copythat::store::{self, LoadOutcome, Store};
@@ -25,6 +27,24 @@ use copythat::theme;
 use copythat::tray::{self, Tray};
 
 fn main() {
+    // `copythat --note <id> ...` is a note editor window, not CopyThat
+    // itself: no single-instance lock, no tray, no clipboard watcher.
+    // On Linux the editor is its own program (`copythat-note-editor`), so
+    // CopyThat itself never loads WebKitGTK and starts without it.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(editor_args) = copythat::editor::EditorArgs::parse(&args) {
+        #[cfg(not(target_os = "linux"))]
+        copythat::editor::main_entry(editor_args);
+        #[cfg(target_os = "linux")]
+        {
+            let _ = editor_args;
+            eprintln!("on Linux the note editor is copythat-note-editor");
+            std::process::exit(2);
+        }
+        #[cfg(not(target_os = "linux"))]
+        return;
+    }
+
     copythat::updater::cleanup_old_exe();
     let Some(data_dir) = dev_data_dir()
         .or_else(store::read_data_location)
@@ -43,7 +63,7 @@ fn main() {
         );
         std::process::exit(1);
     }
-    init_logging(&data_dir);
+    init_logging(&data_dir, "copythat");
 
     // Second launch: exit quietly.
     let Some(_instance) = win32::acquire_single_instance() else {
@@ -57,6 +77,41 @@ fn main() {
     );
 
     let (store, outcome) = Store::load(&data_dir);
+    let (mut notes, notes_outcome) = NoteStore::load(&data_dir);
+    match &notes_outcome {
+        NotesLoad::Loaded => tracing::info!("loaded {} notes", notes.notes.len()),
+        NotesLoad::Missing => tracing::info!("no notes file yet"),
+        NotesLoad::Corrupt {
+            reason,
+            quarantined_as,
+        } => tracing::warn!(
+            "notes file unreadable ({reason}); starting with no notes; quarantined as {quarantined_as:?}"
+        ),
+    }
+
+    // Saves from note editor windows that CopyThat never received (it was
+    // not running): apply them now. Then drop note images no note uses.
+    if !matches!(notes_outcome, NotesLoad::Corrupt { .. }) {
+        let drafts = notes::pending_drafts(&data_dir);
+        if !drafts.is_empty() {
+            for (_, d) in &drafts {
+                notes.save_rich(d.id, &d.title, &d.text, &d.html);
+            }
+            match notes.save_now() {
+                Ok(()) => {
+                    tracing::info!("applied {} saved note drafts", drafts.len());
+                    for (path, _) in drafts {
+                        let _ = std::fs::remove_file(path);
+                    }
+                }
+                Err(e) => tracing::error!("saving note drafts failed: {e}"),
+            }
+        }
+        let n = notes::cleanup_note_images(&data_dir, &notes.referenced_images());
+        if n > 0 {
+            tracing::info!("removed {n} unused note images");
+        }
+    }
 
     // UI language: the saved choice, or the Windows display language.
     let system_languages = win32::preferred_ui_languages();
@@ -104,6 +159,9 @@ fn main() {
             .with_inner_size(WINDOW_SIZE)
             .with_resizable(false)
             .with_decorations(false)
+            // The popup draws its own rounded shape (corner style setting);
+            // the corners outside it must be see-through.
+            .with_transparent(true)
             .with_always_on_top()
             .with_taskbar(false)
             .with_icon(window_icon())
@@ -161,9 +219,10 @@ fn main() {
             theme::set_dark(!light_apps);
             let (primary, secondary) = store.settings.custom_colors();
             theme::set_custom(primary, secondary);
+            theme::set_corners(store.settings.corner_style);
             theme::apply(&ctx);
             if let Some(own) = own_window {
-                win32::style_popup_window(own, theme::rgb(theme::p().border_strong));
+                win32::style_popup_window(own);
             }
 
             // OCR background worker.
@@ -273,11 +332,13 @@ fn main() {
 
             Ok(Box::new(CopyThatApp::new(AppDeps {
                 store,
+                notes,
                 data_dir,
                 shared,
                 clip_rx,
                 watcher_tx,
                 events_rx,
+                events_tx: events_tx.clone(),
                 own_window,
                 hotkeys,
                 hotkey_errors,
@@ -292,41 +353,6 @@ fn main() {
         tracing::error!("UI failed: {e}");
         std::process::exit(1);
     }
-}
-
-/// Log to %APPDATA%\CopyThat\logs\copythat.YYYY-MM-DD.log, keeping 7 files.
-/// Clipboard contents are never logged, only lengths.
-///
-/// The writer is synchronous (not `non_blocking`): log volume is tiny, and
-/// Quit ends the process with `exit`, which would drop buffered lines.
-fn init_logging(data_dir: &Path) {
-    use tracing_appender::rolling::{RollingFileAppender, Rotation};
-
-    let logs = data_dir.join("logs");
-    let Ok(writer) = RollingFileAppender::builder()
-        .rotation(Rotation::DAILY)
-        .filename_prefix("copythat")
-        .filename_suffix("log")
-        .max_log_files(7)
-        .build(&logs)
-    else {
-        return; // run without a log file rather than not at all
-    };
-    let level = if cfg!(debug_assertions) {
-        tracing::Level::DEBUG
-    } else {
-        tracing::Level::INFO
-    };
-    tracing_subscriber::fmt()
-        .with_writer(writer)
-        .with_ansi(false)
-        .with_max_level(level)
-        .init();
-
-    // Record panics in the log; a windowless app has nowhere else to show them.
-    std::panic::set_hook(Box::new(|info| {
-        tracing::error!("panic: {info}");
-    }));
 }
 
 /// Window icon (title bar / Alt+Tab) from the embedded logo.

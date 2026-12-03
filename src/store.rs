@@ -71,6 +71,29 @@ pub fn corrupt_file_name(now: DateTime<Utc>) -> String {
     format!("history.corrupt-{}.json", now.format("%Y%m%dT%H%M%S%.3fZ"))
 }
 
+/// Write `bytes` to `path` atomically: write `tmp_name` in the same folder,
+/// flush it, then rename it over `path`. A crash never leaves a half file.
+pub(crate) fn write_atomic(path: &Path, tmp_name: &str, bytes: &[u8]) -> io::Result<()> {
+    let dir = path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    fs::create_dir_all(&dir)?;
+    let tmp = dir.join(tmp_name);
+    let result = (|| {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        // On Windows std::fs::rename replaces an existing destination.
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
 /// May unreferenced image files be deleted at startup? Only when a history
 /// file was actually read (not missing, not corrupt) and no set-aside
 /// `history.corrupt-*.json` is waiting to be recovered: those files still
@@ -750,25 +773,7 @@ impl Store {
             settings: self.settings.clone(),
         };
         let json = serde_json::to_vec_pretty(&file).map_err(io::Error::other)?;
-        let dir = self
-            .path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from("."));
-        fs::create_dir_all(&dir)?;
-        let tmp = dir.join(TEMP_FILE);
-        let result = (|| {
-            let mut f = fs::File::create(&tmp)?;
-            f.write_all(&json)?;
-            f.sync_all()?;
-            drop(f);
-            // On Windows std::fs::rename replaces an existing destination.
-            fs::rename(&tmp, &self.path)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
-        result?;
+        write_atomic(&self.path, TEMP_FILE, &json)?;
         self.dirty = false;
         self.last_save = Some(Instant::now());
         Ok(())
@@ -816,8 +821,15 @@ pub fn filter_indices(entries: &[Entry], query: &str) -> Vec<usize> {
 
 /// Fuzzy match: returns true if `text` contains `query` exactly, or if any
 /// word in `text` is similar enough to any query word (Jaro-Winkler ≥ 0.82).
-fn fuzzy_match(text: &str, query: &str) -> bool {
+pub(crate) fn fuzzy_match(text: &str, query: &str) -> bool {
     if text.contains(query) {
+        return true;
+    }
+    // Spacing and punctuation differences: "iam the repo" finds "I am the
+    // repo", "readme md" finds "README.md". Compare letters and digits only;
+    // very short queries are left to the word rules below (too broad).
+    let compact_query = compact(query);
+    if compact_query.chars().count() >= 3 && compact(text).contains(&compact_query) {
         return true;
     }
     let query_words: Vec<&str> = query.split_whitespace().collect();
@@ -837,9 +849,26 @@ fn fuzzy_match(text: &str, query: &str) -> bool {
     })
 }
 
+/// Letters and digits only (spaces and punctuation dropped).
+fn compact(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
 #[cfg(test)]
 mod fuzzy_tests {
     use super::fuzzy_match;
+
+    #[test]
+    fn spacing_and_punctuation_are_ignored() {
+        // Texts and queries arrive lowercased from `filter_indices`.
+        let text = "i am the repository..";
+        assert!(fuzzy_match(text, "iam the repository"));
+        assert!(fuzzy_match(text, "i am therepository"));
+        assert!(fuzzy_match(text, "i-am the repository"));
+        assert!(fuzzy_match("see readme.md for details", "readme md"));
+        // Unrelated words still do not match.
+        assert!(!fuzzy_match(text, "iam a cat"));
+    }
 
     #[test]
     fn exact_substring() {

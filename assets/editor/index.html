@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nothing is ever loaded from the network: page, styles, script and note
+     images all come from the app's own protocol. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>CopyThat</title>
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<div id="app">
+  <div id="toolbar" role="toolbar"></div>
+  <div id="tablebar" role="toolbar" hidden></div>
+  <main id="scroller">
+    <div id="page">
+      <input id="title" type="text" autocomplete="off" spellcheck="true" maxlength="300">
+      <div id="editor" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true"></div>
+    </div>
+  </main>
+  <div id="status"><span id="hint"></span><span id="words"></span><span id="saved"></span></div>
+</div>
+<div id="popover" hidden></div>
+<div id="toast" hidden></div>
+<input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+<script src="editor.js"></script>
+</body>
+</html>

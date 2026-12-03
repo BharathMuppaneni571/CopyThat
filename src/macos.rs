@@ -92,7 +92,7 @@ pub fn shell_open(target: &str) -> Result<(), String> {
         .map_err(|e| format!("open failed: {e}"))
 }
 
-pub fn style_popup_window(_window: WindowHandle, _border_rgb: [u8; 3]) {}
+pub fn style_popup_window(_window: WindowHandle) {}
 
 /// Strings go in as `argv`, never into the script text.
 fn osascript(script: &[&str], args: &[&str]) -> bool {

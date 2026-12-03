@@ -86,8 +86,9 @@ pub fn shell_open(target: &str) -> Result<(), String> {
         .map_err(|e| format!("xdg-open failed: {e}"))
 }
 
-/// No-op on Linux (Windows 11 rounded corners).
-pub fn style_popup_window(_window: WindowHandle, _border_rgb: [u8; 3]) {}
+/// No-op on Linux: the popup draws its own shape (Windows 11 needs its own
+/// corner and border turned off).
+pub fn style_popup_window(_window: WindowHandle) {}
 
 /// No-op — Linux desktop notifications are handled differently.
 pub fn tray_notify(_tray_window: isize, _title: &str, _text: &str) -> bool {

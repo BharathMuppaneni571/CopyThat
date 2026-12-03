@@ -7,7 +7,7 @@
 **A fast, private clipboard history for Windows, macOS and Linux.**
 Search everything you copied, including the text inside screenshots, and paste it back in a keystroke.
 
-[![Latest release](https://img.shields.io/github/v/release/BharathMuppaneni571/CopyThat?label=release)](https://github.com/BharathMuppaneni571/CopyThat/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/BharathMuppaneni571/CopyThat?label=release&sort=semver&display_name=tag&cacheSeconds=3600)](https://github.com/BharathMuppaneni571/CopyThat/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/BharathMuppaneni571/CopyThat/release.yml?label=build)](https://github.com/BharathMuppaneni571/CopyThat/actions)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](Cargo.toml)
@@ -35,6 +35,7 @@ All versions and release notes are on the [Releases page](https://github.com/Bha
 - **Typo-tolerant search.** Fuzzy matching finds "recieve" when you saved "receive".
 - **Auto-paste.** Pick an entry and it is pasted straight into the app you came from.
 - **Pinned snippets.** Pin what you reuse; pinned entries are never cleaned up. Add your own snippets by hand.
+- **Notes.** A Notes tab with a full-window editor: headings, bold/italic, lists and checklists, links, quotes, code, tables and pasted images. Notes are searched with your history, can be pinned, and copy with their formatting.
 - **You decide what is saved.** Record every copy, only what you save with `Ctrl+Shift+C`, or pause.
 - **Image history.** Copied pictures get thumbnails. Open any stored file in a zoomable viewer from Settings → Storage.
 - **Storage limits.** Cap history by entries and disk space; oldest unpinned entries go first.
@@ -64,10 +65,14 @@ To start CopyThat when you sign in, turn on **Settings → General → Start wit
 | `Enter` / click | Copy the entry, or paste it if Auto-Paste is on |
 | `Ctrl+P` | Pin or unpin |
 | `Delete` | Delete the entry |
+| `Ctrl+Tab` / `Ctrl+1` `2` `3` | Switch between History, Pinned and Notes |
+| `Ctrl+N` | Turn the selected text entry into a note |
 | `Esc` | Close, or go back |
 | `Ctrl+Shift+C` | Save the clipboard (in **Hotkey only** capture mode) |
 
 Both hotkeys can be changed in **Settings → Hotkeys**.
+
+In the note editor (`Cmd` instead of `Ctrl` on macOS): `Ctrl+B` `I` `U` bold, italic, underline · `Ctrl+K` link · `Ctrl+E` inline code · `Ctrl+Shift+7` / `8` / `9` numbered list, bullets, checklist · `Ctrl+Alt+1`–`3` headings, `Ctrl+Alt+0` paragraph · `Tab` next table cell · `Ctrl+S` save now (it also saves as you type) · `Ctrl+W` close. Typing `# `, `- `, `1. `, `[] `, `> ` or ```` ``` ```` at the start of a line formats it.
 
 ## Privacy
 
@@ -99,7 +104,7 @@ cargo test --release
 <summary>Platform prerequisites</summary>
 
 - **Windows:** the MSVC toolchain (Build Tools for Visual Studio, "Desktop development with C++"), or the GNU toolchain plus a full MinGW-w64 such as [WinLibs](https://winlibs.com).
-- **Linux:** a C toolchain and `pkg-config` (`sudo apt install build-essential pkg-config`). The tray icon uses StatusNotifierItem; on GNOME, enable the AppIndicator extension.
+- **Linux:** a C toolchain, `pkg-config`, GTK 3 and WebKitGTK 4.1 for the note editor (`sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`). The tray icon uses StatusNotifierItem; on GNOME, enable the AppIndicator extension.
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`).
 
 </details>

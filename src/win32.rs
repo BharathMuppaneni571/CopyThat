@@ -9,12 +9,13 @@
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GetLastError, HANDLE, HWND, POINT,
-    RECT,
+    ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GetLastError, HANDLE, HWND, LPARAM,
+    LRESULT, POINT, RECT, WPARAM,
 };
 use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
@@ -28,14 +29,14 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Shell::{
-    NIF_INFO, NIIF_NONE, NIIF_RESPECT_QUIET_TIME, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
-    ShellExecuteW,
+    DefSubclassProc, NIF_INFO, NIIF_NONE, NIIF_RESPECT_QUIET_TIME, NIM_MODIFY, NOTIFYICONDATAW,
+    SetWindowSubclass, Shell_NotifyIconW, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetForegroundWindow, GetWindowRect, IDYES, IsIconic, IsWindow, IsWindowVisible,
     MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW,
-    SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
-    SetWindowPos, ShowWindow,
+    SW_RESTORE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WM_NCCALCSIZE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -192,17 +193,28 @@ pub fn shell_open(target: &str) -> Result<(), String> {
     }
 }
 
-/// Windows 11: rounded corners and a coloured 1 px border on our borderless
-/// popup. On older Windows the calls fail harmlessly (square corners).
-pub fn style_popup_window(window: WindowHandle, border_rgb: [u8; 3]) {
+/// The popup is transparent and draws its own rounded shape and border (the
+/// corner style is a setting, and Windows 11 can only round by 8 or 4 px).
+/// So turn off Windows 11's own corner clipping, border and drop shadow:
+/// all three follow the square window rectangle, not the drawn shape, and
+/// would show as a square outline around the transparent corners. On older
+/// Windows the calls fail harmlessly.
+pub fn style_popup_window(window: WindowHandle) {
     let hwnd = window.hwnd();
-    let corner = DWMWCP_ROUND;
-    // COLORREF is 0x00BBGGRR.
-    let color: u32 =
-        border_rgb[0] as u32 | (border_rgb[1] as u32) << 8 | (border_rgb[2] as u32) << 16;
+    let corner = DWMWCP_DONOTROUND;
+    // DWMWA_COLOR_NONE: no border at all.
+    let color: u32 = 0xFFFF_FFFE;
+    // No non-client rendering: removes the square drop shadow.
+    let policy = DWMNCRP_DISABLED;
     // SAFETY: our own window; each pointer refers to a local value of exactly
     // the size passed, which outlives the call.
     unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_NCRENDERING_POLICY,
+            &policy as *const _ as *const c_void,
+            std::mem::size_of_val(&policy) as u32,
+        );
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -215,7 +227,44 @@ pub fn style_popup_window(window: WindowHandle, border_rgb: [u8; 3]) {
             &color as *const u32 as *const c_void,
             4,
         );
+        // Let the client area fill the whole window (see the subclass proc),
+        // then make Windows recompute the frame now.
+        let _ = SetWindowSubclass(hwnd, Some(popup_subclass_proc), POPUP_SUBCLASS_ID, 0);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
+}
+
+const POPUP_SUBCLASS_ID: usize = 0xC0_7A47;
+
+/// egui-winit turns on winit's "undecorated shadow" for every borderless
+/// window, and winit makes room for that shadow by starting the client area
+/// 1 px below the window top (its own comment: "a small black 1px border on
+/// the top"). With the shadow off (see `style_popup_window`) that row shows
+/// as a black line. Answering WM_NCCALCSIZE here, before winit sees it,
+/// makes the client area the whole window, as for any borderless window.
+unsafe extern "system" fn popup_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    if msg == WM_NCCALCSIZE && wparam.0 != 0 {
+        // Returning 0 keeps the proposed rectangle (the whole window) as
+        // the client area.
+        return LRESULT(0);
+    }
+    // SAFETY: forwards the message unchanged to the next window procedure.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
 /// Show a Windows notification (a toast on Windows 10/11) from an existing

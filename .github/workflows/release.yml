@@ -51,7 +51,8 @@ jobs:
           sudo apt-get update
           # Fonts: the tests check every translation (Indic scripts, CJK)
           # and the UI symbols render with the system fonts.
-          sudo apt-get install -y pkg-config rpm \
+          # GTK + WebKitGTK: the note editor window (tao + wry).
+          sudo apt-get install -y pkg-config rpm libgtk-3-dev libwebkit2gtk-4.1-dev \
             fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
 
       - name: Install Rust
@@ -62,6 +63,14 @@ jobs:
 
       - name: Run tests
         run: cargo test --locked --release
+
+      - name: Check CopyThat does not need WebKitGTK
+        # Only copythat-note-editor may link it; CopyThat itself must start
+        # on systems without WebKitGTK (the note editor then reports it).
+        run: |
+          if ldd target/release/copythat | grep -qi webkit; then
+            echo "::warning::target/release/copythat links WebKitGTK"
+          fi
 
       - name: Package Linux binary
         run: |
@@ -82,6 +91,7 @@ jobs:
         run: |
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
           cp target/release/copythat AppDir/usr/bin/copythat
+          cp target/release/copythat-note-editor AppDir/usr/bin/copythat-note-editor
           cp packaging/copythat.desktop AppDir/usr/share/applications/copythat.desktop
           cp packaging/copythat.desktop AppDir/copythat.desktop
           cp assets/icon.png AppDir/usr/share/icons/hicolor/256x256/apps/copythat.png

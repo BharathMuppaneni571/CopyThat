@@ -85,6 +85,8 @@ pub struct Settings {
     pub primary_color: Option<String>,
     /// User colour for switches, the selection bar, pins and links.
     pub secondary_color: Option<String>,
+    /// Corner shape of the window, buttons and cards (Settings → Appearance).
+    pub corner_style: theme::CornerStyle,
     /// "auto" (follow the Windows display language) or a language code.
     pub language: String,
     /// Custom data directory path. None = default (%APPDATA%\CopyThat).
@@ -107,6 +109,7 @@ impl Default for Settings {
             max_image_mb: DEFAULT_MAX_IMAGE_MB,
             primary_color: None,
             secondary_color: None,
+            corner_style: theme::CornerStyle::default(),
             language: LANGUAGE_AUTO.to_string(),
             data_dir: None,
         }
@@ -217,6 +220,7 @@ pub enum SettingsAction {
     /// None = back to the design default.
     SetPrimaryColor(Option<[u8; 3]>),
     SetSecondaryColor(Option<[u8; 3]>),
+    SetCornerStyle(theme::CornerStyle),
     /// "auto" or a language code.
     SetLanguage(String),
     /// Custom data directory. None = reset to default (%APPDATA%\CopyThat).
@@ -387,7 +391,7 @@ impl SettingsPanel {
             // ---- sidebar
             egui::Frame::new()
                 .fill(theme::p().card)
-                .corner_radius(egui::CornerRadius::same(theme::RADIUS_MD))
+                .corner_radius(egui::CornerRadius::same(theme::panel_radius()))
                 .inner_margin(egui::Margin::same(6))
                 .show(ui, |ui| {
                     ui.set_width(112.0);
@@ -408,6 +412,10 @@ impl SettingsPanel {
                     .auto_shrink([false, false])
                     .max_height(height)
                     .show(ui, |ui| {
+                        // egui's scroll bar floats over the content: keep
+                        // right-aligned buttons and full-width controls clear
+                        // of it (and of the window's rounded edge).
+                        ui.set_max_width(ui.available_width() - 14.0);
                         ui.add_space(4.0);
                         match self.page {
                             SettingsPage::General => self.general(ui, data, &mut actions),
@@ -616,7 +624,7 @@ impl SettingsPanel {
                             PreviewBody::Text(text) => {
                                 egui::Frame::new()
                                     .fill(c.card)
-                                    .corner_radius(egui::CornerRadius::same(8))
+                                    .corner_radius(egui::CornerRadius::same(theme::panel_radius()))
                                     .inner_margin(egui::Margin::same(8))
                                     .show(ui, |ui| {
                                         egui::ScrollArea::both().auto_shrink([false, false]).show(
@@ -789,7 +797,7 @@ impl SettingsPanel {
             egui::Frame::new()
                 .fill(c.accent_soft)
                 .stroke(egui::Stroke::new(1.0, c.accent.gamma_multiply(0.45)))
-                .corner_radius(egui::CornerRadius::same(theme::PILL))
+                .corner_radius(egui::CornerRadius::same(theme::control_radius()))
                 .inner_margin(egui::Margin::symmetric(12, 5))
                 .show(ui, |ui| {
                     ui.add(
@@ -824,7 +832,7 @@ impl SettingsPanel {
 
                 egui::Frame::new()
                     .fill(c.card)
-                    .corner_radius(egui::CornerRadius::same(8))
+                    .corner_radius(egui::CornerRadius::same(theme::panel_radius()))
                     .inner_margin(egui::Margin::symmetric(10, 8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -1032,6 +1040,26 @@ impl SettingsPanel {
         ui.add_space(6.0);
         theme::hairline(ui);
         ui.add_space(6.0);
+        theme::section_title(ui, t("Corners"));
+        let labels = [t("Rounded"), t("Standard"), t("Square")];
+        let current = theme::CornerStyle::ALL
+            .iter()
+            .position(|&c| c == s.corner_style)
+            .unwrap_or(0);
+        if let Some(i) = theme::segmented(ui, "corner_style", &labels, current) {
+            out.push(SettingsAction::SetCornerStyle(theme::CornerStyle::ALL[i]));
+        }
+        ui.add_space(4.0);
+        theme::muted(
+            ui,
+            t(
+                "Rounded follows Apple's current style, Standard matches Windows 11, Square is sharp and minimal.",
+            ),
+        );
+
+        ui.add_space(6.0);
+        theme::hairline(ui);
+        ui.add_space(6.0);
         theme::section_title(ui, t("Language"));
         let auto_label = crate::i18n::tf("Automatic ({0})", &[&d.system_language.native_name()]);
         let selected = crate::i18n::Lang::from_code(&s.language)
@@ -1203,14 +1231,33 @@ fn swatch(
         .on_hover_text(tooltip);
     let p = theme::p();
     let color = egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+    // Rounded squares (not circles), matching the window's corners.
+    let ring = egui::CornerRadius::same(theme::nested(theme::control_radius(), 1));
+    let chip_r = egui::CornerRadius::same(theme::nested(theme::control_radius(), 4));
     let painter = ui.painter();
     if selected {
-        painter.circle_stroke(rect.center(), 12.0, egui::Stroke::new(2.0, p.text));
+        painter.rect_stroke(
+            rect.shrink(1.0),
+            ring,
+            egui::Stroke::new(2.0, p.text),
+            egui::StrokeKind::Inside,
+        );
     } else if resp.hovered() {
-        painter.circle_stroke(rect.center(), 12.0, egui::Stroke::new(1.0, p.border_active));
+        painter.rect_stroke(
+            rect.shrink(1.0),
+            ring,
+            egui::Stroke::new(1.0, p.border_active),
+            egui::StrokeKind::Inside,
+        );
     }
-    painter.circle_filled(rect.center(), 9.0, color);
-    painter.circle_stroke(rect.center(), 9.0, egui::Stroke::new(1.0, p.border));
+    let chip = egui::Rect::from_center_size(rect.center(), egui::vec2(18.0, 18.0));
+    painter.rect_filled(chip, chip_r, color);
+    painter.rect_stroke(
+        chip,
+        chip_r,
+        egui::Stroke::new(1.0, p.border),
+        egui::StrokeKind::Inside,
+    );
     resp.clicked()
 }
 
@@ -1226,11 +1273,11 @@ fn sidebar_item(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
         egui::Color32::TRANSPARENT
     };
     ui.painter()
-        .rect_filled(rect, egui::CornerRadius::same(theme::RADIUS), fill);
+        .rect_filled(rect, egui::CornerRadius::same(theme::panel_radius()), fill);
     if selected {
         ui.painter().rect_stroke(
             rect,
-            egui::CornerRadius::same(theme::RADIUS),
+            egui::CornerRadius::same(theme::panel_radius()),
             egui::Stroke::new(1.0, c.border),
             egui::StrokeKind::Inside,
         );
@@ -1391,6 +1438,19 @@ fn folder_link(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corner_style_defaults_and_round_trips() {
+        // Settings saved before the option existed get the default.
+        let old: Settings = serde_json::from_str(r#"{"hotkey":"Ctrl+Shift+V"}"#).unwrap();
+        assert_eq!(old.corner_style, theme::CornerStyle::Rounded);
+        let mut s = Settings::default();
+        s.corner_style = theme::CornerStyle::Square;
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""corner_style":"square""#), "{json}");
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.corner_style, theme::CornerStyle::Square);
+    }
 
     #[test]
     fn clamp_bounds() {

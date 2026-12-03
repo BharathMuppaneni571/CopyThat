@@ -2,8 +2,10 @@
 //! popup lifecycle, and applying UI / settings actions. Rendering lives in
 //! `popup_ui.rs`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -14,9 +16,11 @@ use tray_icon::menu::MenuEvent;
 use uuid::Uuid;
 
 use crate::clipboard::{self, Captured, ClipEvent, WatcherCmd, WatcherShared};
+use crate::editor::{EditorArgs, EditorLook};
 use crate::hotkey::{self, Hotkeys, Slot};
 use crate::i18n::{t, tf};
 use crate::images;
+use crate::notes::{self, NoteStore, SaveOutcome};
 use crate::ocr;
 use crate::paste;
 use crate::platform::{self as win32, WindowHandle};
@@ -52,16 +56,46 @@ pub enum AppEvent {
     TrayClick {
         foreground: Option<WindowHandle>,
     },
+    /// A note editor window saved a draft (`closed` false) or exited.
+    Editor {
+        id: Uuid,
+        closed: bool,
+    },
+}
+
+/// A running note editor process.
+struct EditorProc {
+    child: Child,
+    stdin: Option<ChildStdin>,
+}
+
+impl EditorProc {
+    /// Send one command line; false if the editor is gone.
+    fn send(&mut self, line: &str) -> bool {
+        let Some(stdin) = self.stdin.as_mut() else {
+            return false;
+        };
+        writeln!(stdin, "{line}")
+            .and_then(|()| stdin.flush())
+            .is_ok()
+    }
+
+    fn running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
 }
 
 /// Everything the app needs, built in `main`.
 pub struct AppDeps {
     pub store: Store,
+    pub notes: NoteStore,
     pub data_dir: PathBuf,
     pub shared: Arc<WatcherShared>,
     pub clip_rx: Receiver<ClipEvent>,
     pub watcher_tx: Sender<WatcherCmd>,
     pub events_rx: Receiver<AppEvent>,
+    /// For threads started later (note editor output readers).
+    pub events_tx: Sender<AppEvent>,
     pub own_window: Option<WindowHandle>,
     pub hotkeys: Option<Hotkeys>,
     /// Startup registration errors, per slot.
@@ -73,6 +107,7 @@ pub struct AppDeps {
 
 pub struct CopyThatApp {
     store: Store,
+    notes: NoteStore,
     data_dir: PathBuf,
     /// Logs stay in the folder used at startup, even after a data move.
     logs_dir: PathBuf,
@@ -80,9 +115,17 @@ pub struct CopyThatApp {
     clip_rx: Receiver<ClipEvent>,
     watcher_tx: Sender<WatcherCmd>,
     events_rx: Receiver<AppEvent>,
+    events_tx: Sender<AppEvent>,
     own_window: Option<WindowHandle>,
     hotkeys: Option<Hotkeys>,
     tray: Option<Tray>,
+    /// Open note editor windows, by note.
+    editors: HashMap<Uuid, EditorProc>,
+    /// The look last sent to the editors (resent when it changes).
+    editor_look: Option<EditorLook>,
+    /// Notes deleted while their editor may still have been saving: late
+    /// drafts for them are dropped instead of bringing the note back.
+    deleted_notes: HashSet<Uuid>,
     start_with_windows: Option<bool>,
     ui: PopupUi,
 
@@ -90,6 +133,9 @@ pub struct CopyThatApp {
     prev_window: Option<WindowHandle>,
     seen_focus: bool,
     preview_was_open: bool,
+    /// The popup opened a note editor and stays open behind it (not on top,
+    /// not closed by losing focus to it); it comes back when the editor closes.
+    behind_editor: bool,
     /// Set while the popup is waiting to receive keyboard focus.
     focus_requested_at: Option<Instant>,
     /// Extra wake-ups right after startup (see `enforce_hidden`).
@@ -123,21 +169,27 @@ impl CopyThatApp {
         ui.about.update_state = update_state.clone();
         let mut app = Self {
             store: deps.store,
+            notes: deps.notes,
             logs_dir: deps.data_dir.join("logs"),
             data_dir: deps.data_dir,
             shared: deps.shared,
             clip_rx: deps.clip_rx,
             watcher_tx: deps.watcher_tx,
             events_rx: deps.events_rx,
+            events_tx: deps.events_tx,
             own_window: deps.own_window,
             hotkeys: deps.hotkeys,
             tray: deps.tray,
+            editors: HashMap::new(),
+            editor_look: None,
+            deleted_notes: HashSet::new(),
             start_with_windows,
             ui,
             visible: false,
             prev_window: None,
             seen_focus: false,
             preview_was_open: false,
+            behind_editor: false,
             focus_requested_at: None,
             startup_checks: 10,
             system_languages: win32::preferred_ui_languages(),
@@ -279,6 +331,15 @@ impl CopyThatApp {
     }
 
     fn hide_popup(&mut self, ctx: &egui::Context) {
+        if self.behind_editor {
+            self.behind_editor = false;
+            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
+        }
+        // A note being written is kept, however the popup closes (focus
+        // loss, hotkey, Esc in the list).
+        if let Some(UiAction::SaveNote { id, title, text }) = self.ui.take_note_draft() {
+            self.save_note(id, &title, &text);
+        }
         if self.visible {
             self.visible = false;
             self.ui.about.open = false;
@@ -334,12 +395,6 @@ impl CopyThatApp {
                     tracing::info!("app theme changed; light = {light}");
                     crate::theme::set_dark(!light);
                     crate::theme::apply(ctx);
-                    if let Some(own) = self.own_window {
-                        win32::style_popup_window(
-                            own,
-                            crate::theme::rgb(crate::theme::p().border_strong),
-                        );
-                    }
                     ctx.request_repaint();
                 }
                 AppEvent::Menu(event) => {
@@ -353,6 +408,17 @@ impl CopyThatApp {
                         self.dismiss(ctx);
                     } else {
                         self.show_popup(ctx, foreground, View::List);
+                    }
+                }
+                AppEvent::Editor { id, closed } => {
+                    self.apply_note_drafts();
+                    if closed && let Some(mut p) = self.editors.remove(&id) {
+                        let _ = p.child.wait();
+                        tracing::info!("note editor for {id} closed");
+                        self.clean_note_images();
+                        if self.editors.is_empty() {
+                            self.return_from_editor(ctx);
+                        }
                     }
                 }
             }
@@ -461,15 +527,25 @@ impl CopyThatApp {
             return;
         }
 
+        // Open editors write into the current folder: close them first.
+        self.editors.retain(|_, p| p.running());
+        if !self.editors.is_empty() {
+            self.ui.settings_panel.data_dir_status =
+                Some(Err(t("Close the note editor windows first.").to_string()));
+            return;
+        }
+
         if !win32::confirm("CopyThat", t("Move all data to the new location?")) {
             return;
         }
+        self.apply_note_drafts();
 
         // Copy, then point the default folder at the copy, and only then
         // delete the originals: a failure part-way leaves the old data in use.
         let moved = self
             .store
             .save_now()
+            .and_then(|()| self.notes.save_now())
             .map_err(|e| e.to_string())
             .and_then(|()| Self::copy_data(&old_dir, &new_dir))
             .and_then(|()| {
@@ -484,6 +560,7 @@ impl CopyThatApp {
         }
 
         self.store.relocate(&new_dir);
+        self.notes.relocate(&new_dir);
         self.store.settings.data_dir = dir;
         self.store.settings_changed();
         if let Err(e) = self.store.save_now() {
@@ -503,15 +580,17 @@ impl CopyThatApp {
         self.ui.set_status(msg);
     }
 
-    /// Copy history.json and the images folder from `src` to `dst`.
+    /// Copy history.json, notes.json and the images folder from `src` to `dst`.
     fn copy_data(src: &Path, dst: &Path) -> Result<(), String> {
         use std::fs;
 
         let map_err = |e: std::io::Error| e.to_string();
 
-        let src_history = src.join(crate::store::HISTORY_FILE);
-        if src_history.exists() {
-            fs::copy(&src_history, dst.join(crate::store::HISTORY_FILE)).map_err(map_err)?;
+        for file in [crate::store::HISTORY_FILE, notes::NOTES_FILE] {
+            let from = src.join(file);
+            if from.exists() {
+                fs::copy(&from, dst.join(file)).map_err(map_err)?;
+            }
         }
 
         let src_images = src.join(crate::images::IMAGES_DIR);
@@ -527,6 +606,10 @@ impl CopyThatApp {
         use std::fs;
         let _ = fs::remove_file(src.join(crate::store::HISTORY_FILE));
         let _ = fs::remove_file(src.join(crate::store::TEMP_FILE));
+        let _ = fs::remove_file(src.join(notes::NOTES_FILE));
+        let _ = fs::remove_file(src.join(notes::NOTES_TEMP_FILE));
+        let _ = fs::remove_dir_all(src.join(notes::DRAFTS_DIR));
+        let _ = fs::remove_dir_all(src.join(crate::editor::WEBVIEW_DIR));
         let _ = fs::remove_dir_all(src.join(crate::images::IMAGES_DIR));
     }
 
@@ -585,7 +668,12 @@ impl CopyThatApp {
         match action {
             UiAction::Choose(id) => self.choose(ctx, id),
             UiAction::TogglePin(id) => {
-                self.store.toggle_pin(id);
+                // The entry leaves the current tab, so say where it went.
+                match self.store.toggle_pin(id) {
+                    Some(true) => self.ui.set_status(t("Moved to Pinned")),
+                    Some(false) => self.ui.set_status(t("Moved to History")),
+                    None => {}
+                }
                 self.ui.select_after_refresh(id);
             }
             UiAction::Delete(id) => {
@@ -609,8 +697,65 @@ impl CopyThatApp {
                 tracing::info!("manual entry: {outcome:?}");
                 self.ui.set_status(t("Entry added"));
             }
+            UiAction::SaveNote { id, title, text } => self.save_note(id, &title, &text),
+            UiAction::TogglePinNote(id) => {
+                // A note stays on the Notes tab either way.
+                match self.notes.toggle_pin(id) {
+                    Some(true) => self.ui.set_status(t("Pinned")),
+                    Some(false) => self.ui.set_status(t("Unpinned")),
+                    None => {}
+                }
+                self.ui.select_after_refresh(id);
+            }
+            UiAction::DeleteNote(id) => {
+                // Close its editor without saving, and drop its drafts.
+                if let Some(mut p) = self.editors.remove(&id) {
+                    if !p.send("discard") {
+                        let _ = p.child.kill();
+                    }
+                    std::thread::spawn(move || {
+                        let _ = p.child.wait();
+                    });
+                }
+                self.deleted_notes.insert(id);
+                notes::remove_drafts(&self.data_dir, id);
+                if self.notes.remove(id).is_some() {
+                    self.ui.set_status(t("Note deleted"));
+                    self.clean_note_images();
+                }
+            }
+            UiAction::CopyNote(id) => self.copy_note(ctx, id),
+            UiAction::OpenNote(id) => self.open_editor(ctx, id),
+            UiAction::NoteFromEntry(id) => {
+                let Some(text) = self
+                    .store
+                    .get(id)
+                    .filter(|e| e.kind == EntryKind::Text)
+                    .map(|e| e.text.clone())
+                else {
+                    return;
+                };
+                let note = Uuid::new_v4();
+                if let SaveOutcome::Created(note) = self.notes.save_rich(note, "", &text, "") {
+                    self.ui.set_status(t("Note saved"));
+                    self.open_editor(ctx, Some(note));
+                }
+            }
             UiAction::Close => self.dismiss(ctx),
             UiAction::Settings(a) => self.apply_settings_action(ctx, a),
+        }
+    }
+
+    fn save_note(&mut self, id: Option<Uuid>, title: &str, text: &str) {
+        let outcome = self.notes.save(id, title, text);
+        tracing::info!("note save: {outcome:?}");
+        match outcome {
+            SaveOutcome::Created(id) | SaveOutcome::Updated(id) => {
+                self.ui.set_status(t("Note saved"));
+                self.ui.select_after_refresh(id);
+            }
+            SaveOutcome::Unchanged(id) => self.ui.select_after_refresh(id),
+            SaveOutcome::Empty | SaveOutcome::Missing => {}
         }
     }
 
@@ -642,6 +787,212 @@ impl CopyThatApp {
                 .set_status(tf("Could not copy to the clipboard: {0}", &[&e]));
             return;
         }
+        self.paste_or_close(ctx);
+    }
+
+    /// Put a note's text on the clipboard, then close (and auto-paste).
+    fn copy_note(&mut self, ctx: &egui::Context, id: Uuid) {
+        let Some(note) = self.notes.get(id) else {
+            return;
+        };
+        // Rich notes go on the clipboard as HTML (with their images) plus
+        // plain text, so they paste formatted where that is supported.
+        let result = match note.html.as_deref().filter(|h| !h.trim().is_empty()) {
+            Some(html) => {
+                let html = notes::clipboard_html(&self.data_dir, html);
+                clipboard::write_html(&self.shared, &html, &note.text)
+            }
+            None => clipboard::write_text(&self.shared, &note.text),
+        };
+        if let Err(e) = result {
+            self.ui
+                .set_status(tf("Could not copy to the clipboard: {0}", &[&e]));
+            return;
+        }
+        self.paste_or_close(ctx);
+    }
+
+    // ------------------------------------------------------ note editor
+
+    /// The look the editor windows should have now.
+    fn current_look(&self) -> EditorLook {
+        let (primary, secondary) = self.store.settings.custom_colors();
+        EditorLook {
+            lang: crate::i18n::current().code().to_string(),
+            dark: crate::theme::is_dark(),
+            primary,
+            secondary,
+            corners: crate::theme::corners(),
+        }
+    }
+
+    /// Open the editor window on a note (or a new one). If it is already
+    /// open, bring that window forward instead of opening a second one.
+    fn open_editor(&mut self, ctx: &egui::Context, id: Option<Uuid>) {
+        if let Some(id) = id
+            && let Some(p) = self.editors.get_mut(&id)
+        {
+            if p.running() && p.send("focus") {
+                self.stay_behind_editor(ctx);
+                return;
+            }
+            self.editors.remove(&id);
+        }
+        // The editor reads notes.json: make sure it is current.
+        self.apply_note_drafts();
+        if self.notes.is_dirty()
+            && let Err(e) = self.notes.save_now()
+        {
+            tracing::error!("saving notes before opening the editor failed: {e}");
+        }
+        let note_id = id.unwrap_or_else(Uuid::new_v4);
+        match self.spawn_editor(ctx, note_id) {
+            Ok(proc) => {
+                tracing::info!("opened note editor for {note_id}");
+                self.editors.insert(note_id, proc);
+                self.editor_look = Some(self.current_look());
+                self.stay_behind_editor(ctx);
+            }
+            Err(e) => {
+                tracing::error!("cannot open the note editor: {e}");
+                self.ui
+                    .set_status(tf("Could not open the note editor: {0}", &[&e]));
+                // Plain notes can still be written in the popup.
+                let note = id.and_then(|id| self.notes.get(id));
+                if note.is_none_or(|n| n.html.is_none()) {
+                    self.ui.open_note_editor(note);
+                }
+            }
+        }
+    }
+
+    fn spawn_editor(&self, ctx: &egui::Context, id: Uuid) -> Result<EditorProc, String> {
+        use std::io::BufRead;
+        use std::process::{Command, Stdio};
+
+        let program = crate::editor::editor_program()?;
+        let mut child = Command::new(program)
+            .args(EditorArgs::to_args(
+                id,
+                &self.data_dir,
+                &self.current_look(),
+            ))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let stdin = child.stdin.take();
+        if let Some(out) = child.stdout.take() {
+            let tx = self.events_tx.clone();
+            let ctx = ctx.clone();
+            let spawned = std::thread::Builder::new()
+                .name("note-editor-output".into())
+                .spawn(move || {
+                    for line in std::io::BufReader::new(out).lines() {
+                        let Ok(line) = line else { break };
+                        if line.starts_with("saved ") {
+                            let _ = tx.send(AppEvent::Editor { id, closed: false });
+                            ctx.request_repaint();
+                        }
+                    }
+                    let _ = tx.send(AppEvent::Editor { id, closed: true });
+                    ctx.request_repaint();
+                });
+            if let Err(e) = spawned {
+                let _ = child.kill();
+                return Err(e.to_string());
+            }
+        }
+        Ok(EditorProc { child, stdin })
+    }
+
+    /// Apply the editors' saved drafts to the notes, then delete them once
+    /// notes.json holds them.
+    fn apply_note_drafts(&mut self) {
+        let drafts = notes::pending_drafts(&self.data_dir);
+        if drafts.is_empty() {
+            return;
+        }
+        let mut last = None;
+        for (_, d) in &drafts {
+            if self.deleted_notes.contains(&d.id) {
+                continue;
+            }
+            let outcome = self.notes.save_rich(d.id, &d.title, &d.text, &d.html);
+            tracing::debug!("note draft applied: {outcome:?}");
+            if let SaveOutcome::Created(id) | SaveOutcome::Updated(id) = outcome {
+                last = Some(id);
+            }
+        }
+        match self.notes.save_now() {
+            Ok(()) => {
+                for (path, _) in drafts {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+            Err(e) => tracing::error!("saving notes from the editor failed: {e}"),
+        }
+        if let Some(id) = last {
+            self.ui.select_after_refresh(id);
+        }
+    }
+
+    /// Remove note images no note uses, unless an editor is open (it may
+    /// hold an image that is not saved into its note yet).
+    fn clean_note_images(&mut self) {
+        self.editors.retain(|_, p| p.running());
+        if !self.editors.is_empty() {
+            return;
+        }
+        let n = notes::cleanup_note_images(&self.data_dir, &self.notes.referenced_images());
+        if n > 0 {
+            tracing::info!("removed {n} unused note images");
+        }
+    }
+
+    /// The editor window takes focus; the popup stays open under it instead
+    /// of closing (same as with the storage image preview).
+    fn stay_behind_editor(&mut self, ctx: &egui::Context) {
+        if self.visible {
+            self.behind_editor = true;
+            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
+        }
+    }
+
+    /// The last editor closed: put the popup back on top and give it focus.
+    fn return_from_editor(&mut self, ctx: &egui::Context) {
+        if !self.behind_editor {
+            return;
+        }
+        self.behind_editor = false;
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
+        if self.visible {
+            self.seen_focus = false;
+            self.focus_requested_at = Some(Instant::now());
+            ctx.request_repaint();
+        }
+    }
+
+    /// Keep open editor windows in the app's look (theme, colours, corners).
+    fn sync_editor_look(&mut self) {
+        if self.editors.is_empty() {
+            return;
+        }
+        let look = self.current_look();
+        if self.editor_look.as_ref() == Some(&look) {
+            return;
+        }
+        let line = format!("look {}", serde_json::to_string(&look).unwrap_or_default());
+        for p in self.editors.values_mut() {
+            p.send(&line);
+        }
+        self.editor_look = Some(look);
+    }
+
+    /// After a copy: hide and paste into the previous window (auto-paste),
+    /// or just hide and give focus back.
+    fn paste_or_close(&mut self, ctx: &egui::Context) {
         if self.store.settings.auto_paste {
             match self.prev_window {
                 Some(t) if paste::restore_focus(t) => {
@@ -707,6 +1058,13 @@ impl CopyThatApp {
             SettingsAction::SetSecondaryColor(c) => {
                 self.store.settings.secondary_color = c.map(crate::theme::format_hex);
                 self.colors_changed(ctx);
+            }
+            SettingsAction::SetCornerStyle(style) => {
+                self.store.settings.corner_style = style;
+                self.store.settings_changed();
+                crate::theme::set_corners(style);
+                crate::theme::apply_visuals(ctx);
+                ctx.request_repaint();
             }
             SettingsAction::SetDataDir(dir) => {
                 self.apply_data_dir(dir);
@@ -810,6 +1168,19 @@ impl CopyThatApp {
                 self.show_popup(ctx, None, View::List);
                 self.ui.about.open = true;
             }
+            "notes" => {
+                self.show_popup(ctx, None, View::List);
+                self.ui.set_tab(crate::popup_ui::Tab::Notes);
+            }
+            "note" => {
+                self.show_popup(ctx, None, View::List);
+                self.ui.start_new_note();
+            }
+            // The note editor window on the newest note (or a new one).
+            "editor" => {
+                let id = self.notes.notes.first().map(|n| n.id);
+                self.open_editor(ctx, id);
+            }
             _ => self.show_popup(ctx, None, View::List),
         }
     }
@@ -834,10 +1205,19 @@ impl CopyThatApp {
     }
 
     fn flush(&mut self) {
+        if let Some(UiAction::SaveNote { id, title, text }) = self.ui.take_note_draft() {
+            self.save_note(id, &title, &text);
+        }
+        self.apply_note_drafts();
         if self.store.is_dirty()
             && let Err(e) = self.store.save_now()
         {
             tracing::error!("final save failed: {e}");
+        }
+        if self.notes.is_dirty()
+            && let Err(e) = self.notes.save_now()
+        {
+            tracing::error!("final notes save failed: {e}");
         }
     }
 }
@@ -879,6 +1259,15 @@ impl eframe::App for CopyThatApp {
         if let Some(wait) = self.store.maybe_save(Instant::now()) {
             ctx.request_repaint_after(wait);
         }
+        if let Some(wait) = self.notes.maybe_save(Instant::now()) {
+            ctx.request_repaint_after(wait);
+        }
+        self.sync_editor_look();
+    }
+
+    /// Fully transparent, so only the rounded card drawn in `ui` shows.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -900,7 +1289,11 @@ impl eframe::App for CopyThatApp {
         // The storage preview is its own window, so focus moving there is fine.
         match ctx.input(|i| i.viewport().focused) {
             Some(true) => self.seen_focus = true,
-            Some(false) if self.seen_focus && !self.ui.settings_panel.preview_open() => {
+            Some(false)
+                if self.seen_focus
+                    && !self.ui.settings_panel.preview_open()
+                    && !self.behind_editor =>
+            {
                 self.hide_popup(&ctx);
                 return;
             }
@@ -911,20 +1304,21 @@ impl eframe::App for CopyThatApp {
         ctx.request_repaint_after(Duration::from_secs(30));
 
         let popup_hotkey = self.store.settings.hotkey.clone();
-        // Surface card with a hairline border (Windows 11 also rounds the
-        // window itself and draws a matching border, see
-        // `win32::style_popup_window`).
+        // The window is transparent: this card with a hairline border is its
+        // visible shape, rounded by the corner style (Settings → Appearance).
+        // Windows 11's own corner and border are off, see
+        // `win32::style_popup_window`.
         let pal = crate::theme::p();
-        ui.painter().rect_filled(ui.max_rect(), 0.0, pal.surface);
         let actions = egui::Frame::new()
             .fill(pal.surface)
             .stroke(egui::Stroke::new(1.0, pal.border_strong))
-            .corner_radius(egui::CornerRadius::same(8))
+            .corner_radius(egui::CornerRadius::same(crate::theme::window_radius()))
             .inner_margin(egui::Margin::symmetric(12, 10))
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 let data = PopupData {
                     store: &self.store,
+                    notes: &self.notes,
                     start_with_windows: self.start_with_windows,
                     popup_hotkey,
                     system_language: crate::i18n::detect(&self.system_languages),

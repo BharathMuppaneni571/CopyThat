@@ -47,7 +47,7 @@ impl About {
         let frame = egui::Frame::new()
             .fill(c.surface)
             .stroke(Stroke::new(1.0, c.border))
-            .corner_radius(CornerRadius::same(theme::RADIUS_LG))
+            .corner_radius(CornerRadius::same(theme::window_radius()))
             .inner_margin(Margin::symmetric(28, 26))
             .shadow(theme::shadow(&c));
         let resp = egui::Modal::new(egui::Id::unique("copythat-about"))
