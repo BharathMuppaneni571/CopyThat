@@ -7,7 +7,7 @@
 **A fast, private clipboard history for Windows, macOS and Linux.**
 Search everything you copied, including the text inside screenshots, and paste it back in a keystroke.
 
-[![Latest release](https://img.shields.io/github/v/release/BharathMuppaneni571/CopyThat?label=release&sort=semver&display_name=tag&cacheSeconds=3600)](https://github.com/BharathMuppaneni571/CopyThat/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/BharathMuppaneni571/CopyThat?label=release&sort=semver&display_name=tag&cacheSeconds=300)](https://github.com/BharathMuppaneni571/CopyThat/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/BharathMuppaneni571/CopyThat/release.yml?label=build)](https://github.com/BharathMuppaneni571/CopyThat/actions)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](Cargo.toml)
