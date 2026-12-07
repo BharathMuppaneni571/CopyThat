@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
+use chrono::Utc;
 use eframe::egui::{self, ViewportCommand};
 use global_hotkey::GlobalHotKeyEvent;
 use tray_icon::menu::MenuEvent;
@@ -382,6 +383,11 @@ impl CopyThatApp {
                         {
                             let _ = self.watcher_tx.send(WatcherCmd::CaptureNow);
                         }
+                        Some(Slot::QuickNote) if self.visible => self.dismiss(ctx),
+                        Some(Slot::QuickNote) => {
+                            self.show_popup(ctx, foreground, View::List);
+                            self.ui.start_quick_note();
+                        }
                         Some(Slot::Capture) | None => {}
                     }
                 }
@@ -741,6 +747,7 @@ impl CopyThatApp {
                     self.open_editor(ctx, Some(note));
                 }
             }
+            UiAction::SetReminder(id, at) => self.set_reminder(id, at),
             UiAction::Close => self.dismiss(ctx),
             UiAction::Settings(a) => self.apply_settings_action(ctx, a),
         }
@@ -757,6 +764,39 @@ impl CopyThatApp {
             SaveOutcome::Unchanged(id) => self.ui.select_after_refresh(id),
             SaveOutcome::Empty | SaveOutcome::Missing => {}
         }
+    }
+
+    /// Show a notification for each note whose reminder is due, and wake up
+    /// again for the next one. Checked at least every minute, so a clock
+    /// change or sleep does not delay a reminder for long.
+    fn fire_reminders(&mut self, ctx: &egui::Context) {
+        let now = Utc::now();
+        for note in self.notes.take_due(now) {
+            let title = note.display_title().unwrap_or(t("Untitled note"));
+            tracing::info!("reminder for note {}", note.id);
+            let shown = self
+                .tray
+                .as_ref()
+                .is_some_and(|tray| tray.notify(t("Reminder"), title));
+            if !shown {
+                tracing::warn!("reminder notification could not be shown");
+            }
+        }
+        if let Some(next) = self.notes.next_reminder() {
+            let wait = (next - now).to_std().unwrap_or_default();
+            ctx.request_repaint_after(wait.min(Duration::from_secs(60)));
+        }
+    }
+
+    fn set_reminder(&mut self, id: Uuid, at: Option<chrono::DateTime<Utc>>) {
+        if !self.notes.set_reminder(id, at) {
+            return;
+        }
+        let msg = match at {
+            Some(at) => tf("Reminder set for {0}", &[&crate::store::clock_time(at)]),
+            None => t("Reminder removed").to_string(),
+        };
+        self.ui.set_status(msg);
     }
 
     /// Copy the entry back to the clipboard, then close (and auto-paste).
@@ -1104,13 +1144,18 @@ impl CopyThatApp {
     /// with the OS while in hotkey_only mode; otherwise it is validated and
     /// saved.
     fn apply_hotkey(&mut self, slot: Slot, spec: &str) {
-        let other = match slot {
-            Slot::Popup => self.store.settings.capture_hotkey.clone(),
-            Slot::Capture => self.store.settings.hotkey.clone(),
-        };
-        let checked = hotkey::validate(spec, &other);
-        let register_now =
-            slot == Slot::Popup || self.store.settings.capture_mode == CaptureMode::HotkeyOnly;
+        let s = &self.store.settings;
+        let others: Vec<&str> = Slot::ALL
+            .into_iter()
+            .filter(|&o| o != slot)
+            .map(|o| match o {
+                Slot::Popup => s.hotkey.as_str(),
+                Slot::Capture => s.capture_hotkey.as_str(),
+                Slot::QuickNote => s.quick_note_hotkey.as_str(),
+            })
+            .collect();
+        let checked = hotkey::validate(spec, &others);
+        let register_now = slot != Slot::Capture || s.capture_mode == CaptureMode::HotkeyOnly;
         let result = match (checked, self.hotkeys.as_mut()) {
             (Err(e), _) => Err(e),
             (Ok(_), Some(hk)) if register_now => hk.set(slot, spec),
@@ -1129,6 +1174,10 @@ impl CopyThatApp {
                     Slot::Capture => {
                         self.store.settings.capture_hotkey = label.clone();
                         self.ui.settings_panel.capture_input = label.clone();
+                    }
+                    Slot::QuickNote => {
+                        self.store.settings.quick_note_hotkey = label.clone();
+                        self.ui.settings_panel.quick_note_input = label.clone();
                     }
                 }
                 self.store.settings_changed();
@@ -1259,6 +1308,7 @@ impl eframe::App for CopyThatApp {
         if let Some(wait) = self.store.maybe_save(Instant::now()) {
             ctx.request_repaint_after(wait);
         }
+        self.fire_reminders(ctx);
         if let Some(wait) = self.notes.maybe_save(Instant::now()) {
             ctx.request_repaint_after(wait);
         }

@@ -62,29 +62,28 @@ pub enum Slot {
     Popup,
     /// Saves the current clipboard in hotkey_only mode (default Ctrl+Shift+C).
     Capture,
+    /// Opens the popup on a new note (default Ctrl+Shift+N).
+    QuickNote,
 }
 
 impl Slot {
+    pub const ALL: [Slot; 3] = [Slot::Popup, Slot::Capture, Slot::QuickNote];
+
     pub fn label(self) -> &'static str {
         match self {
             Slot::Popup => t("Open popup"),
             Slot::Capture => t("Capture clipboard"),
-        }
-    }
-
-    fn other(self) -> Slot {
-        match self {
-            Slot::Popup => Slot::Capture,
-            Slot::Capture => Slot::Popup,
+            Slot::QuickNote => t("Quick note"),
         }
     }
 }
 
 /// Validate a spec without registering it, also rejecting a combination
-/// equal to `other` (the two hotkeys must differ). Returns the canonical form.
-pub fn validate(spec: &str, other: &str) -> Result<String, String> {
+/// equal to one of `others` (CopyThat's hotkeys must differ). Returns the
+/// canonical form.
+pub fn validate(spec: &str, others: &[&str]) -> Result<String, String> {
     let hk = parse(spec)?;
-    if parse(other).is_ok_and(|o| o == hk) {
+    if others.iter().any(|o| parse(o).is_ok_and(|o| o == hk)) {
         return Err(tf(
             "{0} is already used by the other CopyThat hotkey",
             &[&hotkey_label(&hk)],
@@ -93,11 +92,12 @@ pub fn validate(spec: &str, other: &str) -> Result<String, String> {
     Ok(hotkey_label(&hk))
 }
 
-/// Owns the OS registration of both hotkeys.
+/// Owns the OS registration of CopyThat's hotkeys.
 pub struct Hotkeys {
     manager: GlobalHotKeyManager,
     popup: Option<HotKey>,
     capture: Option<HotKey>,
+    quick_note: Option<HotKey>,
 }
 
 impl Hotkeys {
@@ -109,6 +109,7 @@ impl Hotkeys {
             manager,
             popup: None,
             capture: None,
+            quick_note: None,
         })
     }
 
@@ -116,6 +117,7 @@ impl Hotkeys {
         match slot {
             Slot::Popup => &mut self.popup,
             Slot::Capture => &mut self.capture,
+            Slot::QuickNote => &mut self.quick_note,
         }
     }
 
@@ -123,6 +125,7 @@ impl Hotkeys {
         match slot {
             Slot::Popup => self.popup,
             Slot::Capture => self.capture,
+            Slot::QuickNote => self.quick_note,
         }
     }
 
@@ -131,7 +134,7 @@ impl Hotkeys {
         if event.state != HotKeyState::Pressed {
             return None;
         }
-        [Slot::Popup, Slot::Capture]
+        Slot::ALL
             .into_iter()
             .find(|&s| self.registered(s).is_some_and(|hk| hk.id() == event.id))
     }
@@ -155,7 +158,10 @@ impl Hotkeys {
     /// error returned. On success returns the canonical string for settings.
     pub fn set(&mut self, slot: Slot, spec: &str) -> Result<String, String> {
         let new = parse(spec)?;
-        if self.registered(slot.other()) == Some(new) {
+        if Slot::ALL
+            .into_iter()
+            .any(|s| s != slot && self.registered(s) == Some(new))
+        {
             return Err(tf(
                 "{0} is already used by the other CopyThat hotkey",
                 &[&hotkey_label(&new)],
@@ -236,10 +242,11 @@ mod tests {
     #[test]
     fn validate_rejects_duplicate_of_other_hotkey() {
         assert_eq!(
-            validate("ctrl+shift+c", "Ctrl+Shift+V").unwrap(),
+            validate("ctrl+shift+c", &["Ctrl+Shift+V", "Ctrl+Shift+N"]).unwrap(),
             "Ctrl+Shift+C"
         );
-        assert!(validate("Ctrl+Shift+V", "ctrl+shift+v").is_err());
-        assert!(validate("Ctrl+Shift+C", "garbage").is_ok());
+        assert!(validate("Ctrl+Shift+V", &["ctrl+shift+v"]).is_err());
+        assert!(validate("Ctrl+Shift+N", &["Ctrl+Shift+V", "ctrl+shift+n"]).is_err());
+        assert!(validate("Ctrl+Shift+C", &["garbage"]).is_ok());
     }
 }

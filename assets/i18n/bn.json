@@ -222,5 +222,17 @@
   "Image is too large (max {0} MB).": "ছবিটি খুব বড় (সর্বোচ্চ {0} MB)।",
   "Table {0} × {1}": "টেবিল {0} × {1}",
   "Could not open the note editor: {0}": "নোট সম্পাদক খোলা যায়নি: {0}",
-  "Close the note editor windows first.": "আগে নোট সম্পাদকের উইন্ডোগুলো বন্ধ করুন।"
+  "Close the note editor windows first.": "আগে নোট সম্পাদকের উইন্ডোগুলো বন্ধ করুন।",
+  "Quick note": "দ্রুত নোট",
+  "Reminder": "রিমাইন্ডার",
+  "Reminder set for {0}": "{0}-এ রিমাইন্ডার সেট হয়েছে",
+  "Reminder removed": "রিমাইন্ডার সরানো হয়েছে",
+  "Reminder {0}": "রিমাইন্ডার {0}",
+  "Remind me": "আমাকে মনে করিয়ে দিন",
+  "In {0} min": "{0} মিনিটে",
+  "In 1 hour": "1 ঘণ্টায়",
+  "Tomorrow at 9:00": "আগামীকাল সকাল 9:00-এ",
+  "Timer (minutes)": "টাইমার (মিনিট)",
+  "Start": "শুরু করুন",
+  "Remove reminder": "রিমাইন্ডার সরান"
 }

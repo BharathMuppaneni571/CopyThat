@@ -36,6 +36,8 @@ All versions and release notes are on the [Releases page](https://github.com/Bha
 - **Auto-paste.** Pick an entry and it is pasted straight into the app you came from.
 - **Pinned snippets.** Pin what you reuse; pinned entries are never cleaned up. Add your own snippets by hand.
 - **Notes.** A Notes tab with a full-window editor: headings, bold/italic, lists and checklists, links, quotes, code, tables and pasted images. Notes are searched with your history, can be pinned, and copy with their formatting.
+- **Quick notes.** Press `Ctrl+Shift+N` anywhere, type, press `Esc`: the note is saved.
+- **Reminders and timers.** Click the bell on a note to be reminded in 10 minutes, an hour, tomorrow morning, or after any number of minutes.
 - **You decide what is saved.** Record every copy, only what you save with `Ctrl+Shift+C`, or pause.
 - **Image history.** Copied pictures get thumbnails. Open any stored file in a zoomable viewer from Settings → Storage.
 - **Storage limits.** Cap history by entries and disk space; oldest unpinned entries go first.
@@ -60,6 +62,7 @@ To start CopyThat when you sign in, turn on **Settings → General → Start wit
 | Shortcut | Action |
 | --- | --- |
 | `Ctrl+Shift+V` | Open or close the history popup |
+| `Ctrl+Shift+N` | Write a quick note (`Esc` saves it and closes) |
 | Type | Search (text and screenshot contents) |
 | `↑` `↓` | Move the selection |
 | `Enter` / click | Copy the entry, or paste it if Auto-Paste is on |
@@ -70,7 +73,7 @@ To start CopyThat when you sign in, turn on **Settings → General → Start wit
 | `Esc` | Close, or go back |
 | `Ctrl+Shift+C` | Save the clipboard (in **Hotkey only** capture mode) |
 
-Both hotkeys can be changed in **Settings → Hotkeys**.
+The three global hotkeys (`Ctrl+Shift+V`, `Ctrl+Shift+N`, `Ctrl+Shift+C`) can be changed in **Settings → Hotkeys**. While CopyThat runs, `Ctrl+Shift+N` is taken from other apps (browsers use it for a private window); pick another key there if you need it.
 
 In the note editor (`Cmd` instead of `Ctrl` on macOS): `Ctrl+B` `I` `U` bold, italic, underline · `Ctrl+K` link · `Ctrl+E` inline code · `Ctrl+Shift+7` / `8` / `9` numbered list, bullets, checklist · `Ctrl+Alt+1`–`3` headings, `Ctrl+Alt+0` paragraph · `Tab` next table cell · `Ctrl+S` save now (it also saves as you type) · `Ctrl+W` close. Typing `# `, `- `, `1. `, `[] `, `> ` or ```` ``` ```` at the start of a line formats it.
 

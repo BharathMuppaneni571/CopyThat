@@ -222,5 +222,17 @@
   "Image is too large (max {0} MB).": "படம் மிகப் பெரியது (அதிகபட்சம் {0} MB).",
   "Table {0} × {1}": "அட்டவணை {0} × {1}",
   "Could not open the note editor: {0}": "குறிப்பு எடிட்டரைத் திறக்க முடியவில்லை: {0}",
-  "Close the note editor windows first.": "முதலில் குறிப்பு எடிட்டர் சாளரங்களை மூடவும்."
+  "Close the note editor windows first.": "முதலில் குறிப்பு எடிட்டர் சாளரங்களை மூடவும்.",
+  "Quick note": "விரைவுக் குறிப்பு",
+  "Reminder": "நினைவூட்டல்",
+  "Reminder set for {0}": "{0}க்கு நினைவூட்டல் அமைக்கப்பட்டது",
+  "Reminder removed": "நினைவூட்டல் நீக்கப்பட்டது",
+  "Reminder {0}": "நினைவூட்டல் {0}",
+  "Remind me": "நினைவூட்டு",
+  "In {0} min": "{0} நிமிடத்தில்",
+  "In 1 hour": "1 மணி நேரத்தில்",
+  "Tomorrow at 9:00": "நாளை காலை 9:00க்கு",
+  "Timer (minutes)": "டைமர் (நிமிடங்கள்)",
+  "Start": "தொடங்கு",
+  "Remove reminder": "நினைவூட்டலை நீக்கு"
 }

@@ -937,6 +937,29 @@ pub fn icon_pin(ui: &Ui, r: Rect, color: Color32) {
     ui.painter().line_segment([rot(0.0, 1.5), rot(0.0, 8.0)], s);
 }
 
+/// Bell for reminders: a dome on a rim, with the clapper below.
+pub fn icon_bell(ui: &Ui, r: Rect, color: Color32) {
+    let s = Stroke::new(1.4, color);
+    let k = r.width().min(r.height()) / 16.0;
+    let c = r.center();
+    let at = |x: f32, y: f32| c + vec2(x, y) * k;
+    let dome = [
+        at(-6.0, 4.0),
+        at(-4.5, 2.0),
+        at(-4.5, -2.5),
+        at(-3.0, -5.5),
+        at(0.0, -6.5),
+        at(3.0, -5.5),
+        at(4.5, -2.5),
+        at(4.5, 2.0),
+        at(6.0, 4.0),
+    ];
+    let p = ui.painter();
+    p.add(egui::Shape::line(dome.to_vec(), s));
+    p.line_segment([at(-6.0, 4.0), at(6.0, 4.0)], s);
+    p.circle_filled(at(0.0, 6.0), 1.4 * k, color);
+}
+
 /// Notepad: a page with a folded top-right corner and three text lines.
 pub fn icon_note(ui: &Ui, r: Rect, color: Color32) {
     let s = Stroke::new(1.3, color);

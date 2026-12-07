@@ -222,5 +222,17 @@
   "Image is too large (max {0} MB).": "छवि बहुत बड़ी है (अधिकतम {0} MB)।",
   "Table {0} × {1}": "तालिका {0} × {1}",
   "Could not open the note editor: {0}": "नोट संपादक नहीं खुल सका: {0}",
-  "Close the note editor windows first.": "पहले नोट संपादक की विंडो बंद करें।"
+  "Close the note editor windows first.": "पहले नोट संपादक की विंडो बंद करें।",
+  "Quick note": "त्वरित नोट",
+  "Reminder": "रिमाइंडर",
+  "Reminder set for {0}": "रिमाइंडर {0} के लिए सेट",
+  "Reminder removed": "रिमाइंडर हटाया गया",
+  "Reminder {0}": "रिमाइंडर {0}",
+  "Remind me": "मुझे याद दिलाएँ",
+  "In {0} min": "{0} मिनट में",
+  "In 1 hour": "1 घंटे में",
+  "Tomorrow at 9:00": "कल सुबह 9:00 बजे",
+  "Timer (minutes)": "टाइमर (मिनट)",
+  "Start": "शुरू करें",
+  "Remove reminder": "रिमाइंडर हटाएँ"
 }

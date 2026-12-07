@@ -943,16 +943,40 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     }
 }
 
-/// Human-readable age such as "just now", "2 min ago", "3 h ago".
+/// Human-readable age such as "just now", "2 min ago", "3 h ago"; from a
+/// day on, the date in the system's format: "05-12-2026 (2 days ago)".
 pub fn relative_time(then: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let secs = (now - then).num_seconds().max(0);
     match secs {
         0..=59 => t("just now").to_string(),
         60..=3599 => tf("{0} min ago", &[&(secs / 60)]),
         3600..=86_399 => tf("{0} h ago", &[&(secs / 3600)]),
-        86_400..=172_799 => t("yesterday").to_string(),
-        172_800..=2_591_999 => tf("{0} days ago", &[&(secs / 86_400)]),
-        _ => then.format("%Y-%m-%d").to_string(),
+        86_400..=172_799 => format!("{} ({})", local_date(then), t("yesterday")),
+        172_800..=2_591_999 => format!(
+            "{} ({})",
+            local_date(then),
+            tf("{0} days ago", &[&(secs / 86_400)])
+        ),
+        _ => local_date(then),
+    }
+}
+
+/// The local date in the system's short date format (ISO where the
+/// platform does not say).
+pub fn local_date(at: DateTime<Utc>) -> String {
+    use chrono::Datelike;
+    let d = at.with_timezone(&chrono::Local).date_naive();
+    crate::platform::short_date(d.year(), d.month(), d.day())
+        .unwrap_or_else(|| d.format("%Y-%m-%d").to_string())
+}
+
+/// Local time for a reminder: "15:30" today, else "2026-12-08 09:00".
+pub fn clock_time(at: DateTime<Utc>) -> String {
+    let local = at.with_timezone(&chrono::Local);
+    if local.date_naive() == chrono::Local::now().date_naive() {
+        local.format("%H:%M").to_string()
+    } else {
+        local.format("%Y-%m-%d %H:%M").to_string()
     }
 }
 
@@ -965,6 +989,8 @@ pub struct StorageFileInfo {
     pub bytes: u64,
     /// Image dimensions if known from the entry.
     pub dimensions: Option<[u32; 2]>,
+    /// Last change of the file on disk.
+    pub modified: Option<DateTime<Utc>>,
 }
 
 /// Scan the data directory and return the top `limit` largest files (images
@@ -978,6 +1004,7 @@ pub fn scan_large_files(store: &Store, limit: usize) -> Vec<StorageFileInfo> {
             name: HISTORY_FILE.to_string(),
             bytes: meta.len(),
             dimensions: None,
+            modified: meta.modified().ok().map(DateTime::from),
         });
     }
 
@@ -991,6 +1018,7 @@ pub fn scan_large_files(store: &Store, limit: usize) -> Vec<StorageFileInfo> {
                     name: file.clone(),
                     bytes: meta.len(),
                     dimensions: entry.image_size,
+                    modified: meta.modified().ok().map(DateTime::from),
                 });
             }
         }
@@ -1361,9 +1389,11 @@ mod tests {
             relative_time(now - chrono::Duration::minutes(2), now),
             "2 min ago"
         );
+        let three = now - chrono::Duration::days(3);
         assert_eq!(
-            relative_time(now - chrono::Duration::days(3), now),
-            "3 days ago"
+            relative_time(three, now),
+            format!("{} (3 days ago)", local_date(three))
         );
+        assert!(!local_date(three).is_empty());
     }
 }

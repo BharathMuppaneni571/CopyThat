@@ -222,5 +222,17 @@
   "Image is too large (max {0} MB).": "A imagem é grande demais (máx. {0} MB).",
   "Table {0} × {1}": "Tabela {0} × {1}",
   "Could not open the note editor: {0}": "Não foi possível abrir o editor de notas: {0}",
-  "Close the note editor windows first.": "Feche primeiro as janelas do editor de notas."
+  "Close the note editor windows first.": "Feche primeiro as janelas do editor de notas.",
+  "Quick note": "Nota rápida",
+  "Reminder": "Lembrete",
+  "Reminder set for {0}": "Lembrete para {0}",
+  "Reminder removed": "Lembrete removido",
+  "Reminder {0}": "Lembrete {0}",
+  "Remind me": "Lembrar-me",
+  "In {0} min": "Em {0} min",
+  "In 1 hour": "Em 1 hora",
+  "Tomorrow at 9:00": "Amanhã às 9:00",
+  "Timer (minutes)": "Temporizador (minutos)",
+  "Start": "Iniciar",
+  "Remove reminder": "Remover lembrete"
 }

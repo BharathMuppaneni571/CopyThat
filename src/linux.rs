@@ -192,6 +192,11 @@ pub fn acquire_single_instance() -> Option<InstanceGuard> {
 
 // ---------------------------------------------------------- language
 
+/// shortcut: ISO dates here (None); use the OS locale's short date format if asked.
+pub fn short_date(_year: i32, _month: u32, _day: u32) -> Option<String> {
+    None
+}
+
 /// The user's preferred UI languages from the LANGUAGE / LANG environment
 /// variables, as BCP-47-ish tags.
 pub fn preferred_ui_languages() -> Vec<String> {

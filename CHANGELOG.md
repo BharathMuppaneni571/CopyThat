@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.0.6 — Quick notes and reminders
+
+Added
+- Quick note hotkey, `Ctrl+Shift+N` by default (Settings → Hotkeys): opens
+  the popup straight on a new note. `Esc` or Save keeps it and closes the
+  popup; Cancel discards it.
+- Note reminders and timers: the bell on a note row sets a reminder in
+  10 min, 30 min, 1 hour, tomorrow at 9:00, or after any number of minutes.
+  When it is due, a notification shows the note's title. Reminders missed
+  while CopyThat was closed are shown at the next start.
+
+Changed
+- Entries and notes a day old or more show the date in the system's short
+  date format with the age, for example "05-12-2026 (2 days ago)".
+- Settings → Storage lists the 10 largest files (was 20), each with the
+  date it last changed.
+- About: "A product of BreysonLabs", with BreysonLabs as the website link.
+
 ## v0.0.5 — Tabs and notes
 
 Added

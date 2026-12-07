@@ -222,5 +222,17 @@
   "Image is too large (max {0} MB).": "ಚಿತ್ರ ತುಂಬಾ ದೊಡ್ಡದಾಗಿದೆ (ಗರಿಷ್ಠ {0} MB).",
   "Table {0} × {1}": "ಕೋಷ್ಟಕ {0} × {1}",
   "Could not open the note editor: {0}": "ಟಿಪ್ಪಣಿ ಸಂಪಾದಕವನ್ನು ತೆರೆಯಲಾಗಲಿಲ್ಲ: {0}",
-  "Close the note editor windows first.": "ಮೊದಲು ಟಿಪ್ಪಣಿ ಸಂಪಾದಕದ ವಿಂಡೋಗಳನ್ನು ಮುಚ್ಚಿ."
+  "Close the note editor windows first.": "ಮೊದಲು ಟಿಪ್ಪಣಿ ಸಂಪಾದಕದ ವಿಂಡೋಗಳನ್ನು ಮುಚ್ಚಿ.",
+  "Quick note": "ತ್ವರಿತ ಟಿಪ್ಪಣಿ",
+  "Reminder": "ಜ್ಞಾಪನೆ",
+  "Reminder set for {0}": "{0}ಕ್ಕೆ ಜ್ಞಾಪನೆ ಹೊಂದಿಸಲಾಗಿದೆ",
+  "Reminder removed": "ಜ್ಞಾಪನೆ ತೆಗೆದುಹಾಕಲಾಗಿದೆ",
+  "Reminder {0}": "ಜ್ಞಾಪನೆ {0}",
+  "Remind me": "ನನಗೆ ನೆನಪಿಸು",
+  "In {0} min": "{0} ನಿಮಿಷಗಳಲ್ಲಿ",
+  "In 1 hour": "1 ಗಂಟೆಯಲ್ಲಿ",
+  "Tomorrow at 9:00": "ನಾಳೆ ಬೆಳಿಗ್ಗೆ 9:00ಕ್ಕೆ",
+  "Timer (minutes)": "ಟೈಮರ್ (ನಿಮಿಷಗಳು)",
+  "Start": "ಪ್ರಾರಂಭಿಸು",
+  "Remove reminder": "ಜ್ಞಾಪನೆ ತೆಗೆದುಹಾಕು"
 }

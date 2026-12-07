@@ -222,5 +222,17 @@
   "Image is too large (max {0} MB).": "చిత్రం చాలా పెద్దది (గరిష్ఠం {0} MB).",
   "Table {0} × {1}": "పట్టిక {0} × {1}",
   "Could not open the note editor: {0}": "నోట్ ఎడిటర్‌ను తెరవలేకపోయాం: {0}",
-  "Close the note editor windows first.": "ముందుగా నోట్ ఎడిటర్ విండోలను మూసివేయండి."
+  "Close the note editor windows first.": "ముందుగా నోట్ ఎడిటర్ విండోలను మూసివేయండి.",
+  "Quick note": "త్వరిత నోట్",
+  "Reminder": "రిమైండర్",
+  "Reminder set for {0}": "{0}కి రిమైండర్ సెట్ చేయబడింది",
+  "Reminder removed": "రిమైండర్ తీసివేయబడింది",
+  "Reminder {0}": "రిమైండర్ {0}",
+  "Remind me": "నాకు గుర్తు చేయి",
+  "In {0} min": "{0} నిమిషాల్లో",
+  "In 1 hour": "1 గంటలో",
+  "Tomorrow at 9:00": "రేపు ఉదయం 9:00కి",
+  "Timer (minutes)": "టైమర్ (నిమిషాలు)",
+  "Start": "ప్రారంభించు",
+  "Remove reminder": "రిమైండర్ తీసివేయి"
 }

@@ -62,6 +62,9 @@ pub struct Note {
     pub updated_at: DateTime<Utc>,
     #[serde(default)]
     pub pinned: bool,
+    /// When to show a reminder notification; cleared once it has been shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remind_at: Option<DateTime<Utc>>,
 }
 
 impl Note {
@@ -241,6 +244,7 @@ impl NoteStore {
                 created_at: now,
                 updated_at: now,
                 pinned: false,
+                remind_at: None,
             };
             let id = note.id;
             self.notes.insert(0, note);
@@ -289,6 +293,7 @@ impl NoteStore {
                     created_at: now,
                     updated_at: now,
                     pinned: false,
+                    remind_at: None,
                 },
             );
             self.touch();
@@ -321,6 +326,37 @@ impl NoteStore {
         let pinned = note.pinned;
         self.touch();
         Some(pinned)
+    }
+
+    /// Set or clear a note's reminder (the note keeps its place).
+    pub fn set_reminder(&mut self, id: Uuid, at: Option<DateTime<Utc>>) -> bool {
+        let Some(note) = self.notes.iter_mut().find(|n| n.id == id) else {
+            return false;
+        };
+        note.remind_at = at;
+        self.touch();
+        true
+    }
+
+    /// The earliest reminder still to come.
+    pub fn next_reminder(&self) -> Option<DateTime<Utc>> {
+        self.notes.iter().filter_map(|n| n.remind_at).min()
+    }
+
+    /// Clear and return the notes whose reminder is due at `now` (including
+    /// ones missed while CopyThat was not running).
+    pub fn take_due(&mut self, now: DateTime<Utc>) -> Vec<Note> {
+        let mut due = Vec::new();
+        for n in &mut self.notes {
+            if n.remind_at.is_some_and(|at| at <= now) {
+                n.remind_at = None;
+                due.push(n.clone());
+            }
+        }
+        if !due.is_empty() {
+            self.touch();
+        }
+        due
     }
 
     pub fn remove(&mut self, id: Uuid) -> Option<Note> {
@@ -596,6 +632,35 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let s = NoteStore::new(dir.path().join(NOTES_FILE));
         (dir, s)
+    }
+
+    #[test]
+    fn reminders_fire_once_and_survive_edits() {
+        let (_d, mut s) = store();
+        let SaveOutcome::Created(a) = s.save(None, "A", "x") else {
+            panic!()
+        };
+        let SaveOutcome::Created(b) = s.save(None, "B", "y") else {
+            panic!()
+        };
+        let now = Utc::now();
+        let soon = now + chrono::Duration::minutes(10);
+        assert!(s.set_reminder(a, Some(soon)));
+        assert!(s.set_reminder(b, Some(now - chrono::Duration::minutes(1))));
+        assert!(!s.set_reminder(Uuid::new_v4(), Some(soon)));
+        assert_eq!(s.next_reminder(), Some(now - chrono::Duration::minutes(1)));
+        // Only the missed one is due, and only once.
+        let due = s.take_due(now);
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].id, b);
+        assert!(s.take_due(now).is_empty());
+        // Editing a note keeps its reminder.
+        s.save(Some(a), "A", "edited");
+        s.save_rich(a, "A", "edited", "<p>edited</p>");
+        assert_eq!(s.get(a).unwrap().remind_at, Some(soon));
+        assert_eq!(s.next_reminder(), Some(soon));
+        assert!(s.set_reminder(a, None));
+        assert_eq!(s.next_reminder(), None);
     }
 
     #[test]

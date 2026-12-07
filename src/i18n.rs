@@ -444,6 +444,18 @@ pub const KEYS: &[&str] = &[
     "Table {0} × {1}",
     "Could not open the note editor: {0}",
     "Close the note editor windows first.",
+    "Quick note",
+    "Reminder",
+    "Reminder set for {0}",
+    "Reminder removed",
+    "Reminder {0}",
+    "Remind me",
+    "In {0} min",
+    "In 1 hour",
+    "Tomorrow at 9:00",
+    "Timer (minutes)",
+    "Start",
+    "Remove reminder",
 ];
 
 #[cfg(test)]

@@ -222,5 +222,17 @@
   "Image is too large (max {0} MB).": "图片过大（最大 {0} MB）。",
   "Table {0} × {1}": "表格 {0} × {1}",
   "Could not open the note editor: {0}": "无法打开笔记编辑器：{0}",
-  "Close the note editor windows first.": "请先关闭笔记编辑器窗口。"
+  "Close the note editor windows first.": "请先关闭笔记编辑器窗口。",
+  "Quick note": "快速笔记",
+  "Reminder": "提醒",
+  "Reminder set for {0}": "已设置 {0} 的提醒",
+  "Reminder removed": "已移除提醒",
+  "Reminder {0}": "提醒 {0}",
+  "Remind me": "提醒我",
+  "In {0} min": "{0} 分钟后",
+  "In 1 hour": "1 小时后",
+  "Tomorrow at 9:00": "明天 9:00",
+  "Timer (minutes)": "计时器（分钟）",
+  "Start": "开始",
+  "Remove reminder": "移除提醒"
 }

@@ -105,6 +105,26 @@ impl Tab {
     }
 }
 
+/// The open reminder menu of one note.
+struct ReminderMenu {
+    id: Uuid,
+    /// The bell button it opened from.
+    anchor: egui::Rect,
+    has_reminder: bool,
+    /// The custom timer's length.
+    minutes: u32,
+}
+
+/// 9:00 tomorrow, local time.
+fn tomorrow_at_nine() -> Option<chrono::DateTime<Utc>> {
+    let day = chrono::Local::now().date_naive().succ_opt()?;
+    let local = day
+        .and_hms_opt(9, 0, 0)?
+        .and_local_timezone(chrono::Local)
+        .earliest()?;
+    Some(local.with_timezone(&Utc))
+}
+
 /// What the user asked for this frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiAction {
@@ -132,6 +152,8 @@ pub enum UiAction {
     OpenNote(Option<Uuid>),
     /// Make a new note from a text entry and open it in the editor.
     NoteFromEntry(Uuid),
+    /// Set (Some) or clear (None) a note's reminder.
+    SetReminder(Uuid, Option<chrono::DateTime<Utc>>),
     Close,
     Settings(SettingsAction),
 }
@@ -174,6 +196,11 @@ pub struct PopupUi {
     /// being edited (None = a new note).
     note_title: String,
     editing_note: Option<Uuid>,
+    /// The note editor was opened by the quick-note hotkey: leaving it
+    /// closes the popup instead of showing the list.
+    quick_note: bool,
+    /// The reminder menu of a note, under the button that opened it.
+    reminder_menu: Option<ReminderMenu>,
     scroll_to_selected: bool,
     pending_delete: Option<PendingDelete>,
     status: Option<(String, Instant)>,
@@ -207,6 +234,8 @@ impl PopupUi {
             focus_editor: false,
             note_title: String::new(),
             editing_note: None,
+            quick_note: false,
+            reminder_menu: None,
             scroll_to_selected: false,
             pending_delete: None,
             status: None,
@@ -232,7 +261,17 @@ impl PopupUi {
         self.focus_editor = view == View::AddEntry;
         self.about.open = false;
         self.editing_id = None;
+        self.quick_note = false;
+        self.reminder_menu = None;
         self.close_preview();
+    }
+
+    /// Quick-note hotkey: straight into a new note; Esc or Save keeps it and
+    /// closes the popup.
+    pub fn start_quick_note(&mut self) {
+        self.tab = Tab::Notes;
+        self.open_note_editor(None);
+        self.quick_note = true;
     }
 
     pub fn set_status(&mut self, msg: impl Into<String>) {
@@ -408,7 +447,7 @@ impl PopupUi {
                     entry_count: data.store.entries.len(),
                     system_language: data.system_language,
                     disk_usage: on_storage.then(|| store::disk_usage(data.store)),
-                    large_files: on_storage.then(|| store::scan_large_files(data.store, 20)),
+                    large_files: on_storage.then(|| store::scan_large_files(data.store, 10)),
                     images_dir: data.store.images_dir(),
                 };
                 let h = ui.available_height() - FOOTER_H;
@@ -420,8 +459,105 @@ impl PopupUi {
             }
         }
         self.footer(ui, data);
+        if self.view == View::List {
+            self.reminder_menu_ui(&ctx, &mut actions);
+        } else {
+            self.reminder_menu = None;
+        }
         self.about.show(&ctx);
         actions
+    }
+
+    /// Reminder presets, a custom timer, and removal, under the bell.
+    fn reminder_menu_ui(&mut self, ctx: &egui::Context, out: &mut Vec<UiAction>) {
+        let Some(menu) = &mut self.reminder_menu else {
+            return;
+        };
+        let c = theme::p();
+        const W: f32 = 200.0;
+        let mut chosen: Option<Option<chrono::DateTime<Utc>>> = None;
+        let area = egui::Area::new(egui::Id::unique("copythat-reminder-menu"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos2(menu.anchor.right() - W, menu.anchor.bottom() + 4.0))
+            .constrain(true)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(c.surface)
+                    .stroke(Stroke::new(1.0, c.border_strong))
+                    .corner_radius(CornerRadius::same(theme::panel_radius()))
+                    .inner_margin(egui::Margin::same(8))
+                    .shadow(theme::shadow(&c))
+                    .show(ui, |ui| {
+                        ui.set_width(W - 16.0);
+                        ui.label(
+                            egui::RichText::new(t("Remind me"))
+                                .font(theme::semibold(13.5))
+                                .color(c.text),
+                        );
+                        ui.add_space(2.0);
+                        let now = Utc::now();
+                        let item = |ui: &mut egui::Ui, label: &str| {
+                            ui.add(
+                                theme::secondary_button(label)
+                                    .min_size(vec2(ui.available_width(), 28.0)),
+                            )
+                            .clicked()
+                        };
+                        for mins in [10, 30] {
+                            if item(ui, &tf("In {0} min", &[&mins])) {
+                                chosen = Some(Some(now + chrono::Duration::minutes(mins)));
+                            }
+                        }
+                        if item(ui, t("In 1 hour")) {
+                            chosen = Some(Some(now + chrono::Duration::hours(1)));
+                        }
+                        if let Some(at) = tomorrow_at_nine()
+                            && item(ui, t("Tomorrow at 9:00"))
+                        {
+                            chosen = Some(Some(at));
+                        }
+                        ui.add_space(4.0);
+                        ui.label(
+                            egui::RichText::new(t("Timer (minutes)"))
+                                .font(theme::regular(12.0))
+                                .color(c.text_muted),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::DragValue::new(&mut menu.minutes)
+                                    .range(1..=1440)
+                                    .speed(1),
+                            );
+                            let start = theme::primary_button(t("Start"))
+                                .min_size(vec2(ui.available_width(), 28.0));
+                            if ui.add(start).clicked() {
+                                chosen = Some(Some(
+                                    now + chrono::Duration::minutes(i64::from(menu.minutes)),
+                                ));
+                            }
+                        });
+                        if menu.has_reminder {
+                            ui.add_space(4.0);
+                            if item(ui, t("Remove reminder")) {
+                                chosen = Some(None);
+                            }
+                        }
+                    });
+            });
+        let anchor = menu.anchor;
+        let id = menu.id;
+        let clicked_outside = ctx.input(|i| {
+            i.pointer.any_click()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|p| !area.response.rect.contains(p) && !anchor.contains(p))
+        });
+        if let Some(at) = chosen {
+            out.push(UiAction::SetReminder(id, at));
+            self.reminder_menu = None;
+        } else if clicked_outside {
+            self.reminder_menu = None;
+        }
     }
 
     // ---------------------------------------------------------- keyboard
@@ -433,6 +569,14 @@ impl PopupUi {
             return; // the modal handles Esc itself
         }
         let esc = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+
+        // The reminder menu takes the keyboard while it is open.
+        if self.reminder_menu.is_some() {
+            if esc {
+                self.reminder_menu = None;
+            }
+            return;
+        }
 
         if let Some(pending) = self.pending_delete {
             let confirm = ctx.input_mut(|i| {
@@ -558,6 +702,9 @@ impl PopupUi {
             out.push(save);
         }
         self.back_to_list();
+        if std::mem::take(&mut self.quick_note) {
+            out.push(UiAction::Close);
+        }
     }
 
     fn close_preview(&mut self) {
@@ -584,7 +731,9 @@ impl PopupUi {
     }
 
     fn toggle_view(&mut self, view: View, out: &mut Vec<UiAction>) {
-        // Leaving the note editor any way keeps the note.
+        // Leaving the note editor any way keeps the note. Going elsewhere in
+        // the popup ends quick-note mode (the popup stays open).
+        self.quick_note = false;
         if self.view == View::NoteEditor {
             self.leave_note_editor(out);
             if view == View::NoteEditor {
@@ -981,6 +1130,9 @@ impl PopupUi {
                 self.note_title.clear();
                 self.editor.clear();
                 self.back_to_list();
+                if std::mem::take(&mut self.quick_note) {
+                    out.push(UiAction::Close);
+                }
             }
         });
     }
@@ -1334,8 +1486,11 @@ impl PopupUi {
         if note.pinned {
             sub.push(t("Pinned").to_string());
         }
+        if let Some(at) = note.remind_at {
+            sub.push(tf("Reminder {0}", &[&store::clock_time(at)]));
+        }
         sub.push(store::relative_time(note.updated_at, now));
-        let sub_color = if note.pinned {
+        let sub_color = if note.pinned || note.remind_at.is_some() {
             c.accent_text
         } else {
             c.text_muted
@@ -1347,7 +1502,8 @@ impl PopupUi {
         let body_h = body_g.as_ref().map_or(0.0, |g| g.size().y + 2.0);
         let h = PAD_Y + title_g.size().y + body_h + 4.0 + sub_g.size().y + PAD_Y;
         let (rect, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
-        let mut buttons: Vec<(egui::Rect, UiAction)> = Vec::new();
+        // None is the bell, which opens the reminder menu.
+        let mut buttons: Vec<(egui::Rect, Option<UiAction>)> = Vec::new();
         if ui.is_rect_visible(rect) {
             let p = ui.painter();
             let bg = match (note.pinned, selected, resp.hovered()) {
@@ -1379,12 +1535,12 @@ impl PopupUi {
                 Stroke::new(1.0, c.border),
             );
 
-            // Hover buttons, right to left: delete, copy, pin (same scheme
-            // as history rows: painted here, hit-tested on click).
+            // Hover buttons, right to left: delete, copy, pin, reminder (same
+            // scheme as history rows: painted here, hit-tested on click).
             if resp.hovered() || selected {
                 let (size, gap) = (22.0, 4.0);
                 let cy = rect.center().y;
-                let bg_w = 3.0 * (size + gap) + 10.0;
+                let bg_w = 4.0 * (size + gap) + 10.0;
                 p.rect_filled(
                     egui::Rect::from_min_max(
                         pos2(rect.right() - PAD_X - bg_w, rect.top() + 1.0),
@@ -1395,14 +1551,23 @@ impl PopupUi {
                 );
                 let pointer = ui.input(|i| i.pointer.hover_pos());
                 let pin_tip = if note.pinned { t("Unpin") } else { t("Pin") };
-                let items: [(theme::IconPainter, &str, UiAction); 3] = [
+                let items: [(theme::IconPainter, &str, Option<UiAction>); 4] = [
                     (
                         theme::icon_trash,
                         t("Delete"),
-                        UiAction::DeleteNote(note.id),
+                        Some(UiAction::DeleteNote(note.id)),
                     ),
-                    (theme::icon_copy, t("Copy"), UiAction::CopyNote(note.id)),
-                    (theme::icon_pin, pin_tip, UiAction::TogglePinNote(note.id)),
+                    (
+                        theme::icon_copy,
+                        t("Copy"),
+                        Some(UiAction::CopyNote(note.id)),
+                    ),
+                    (
+                        theme::icon_pin,
+                        pin_tip,
+                        Some(UiAction::TogglePinNote(note.id)),
+                    ),
+                    (theme::icon_bell, t("Remind me"), None),
                 ];
                 let mut bx = rect.right() - PAD_X;
                 for (paint, tip, action) in items {
@@ -1426,10 +1591,18 @@ impl PopupUi {
             let pointer = ui.input(|i| i.pointer.interact_pos());
             match pointer.and_then(|pos| buttons.iter().find(|(r, _)| r.contains(pos))) {
                 // Deleting a note always asks first.
-                Some((_, UiAction::DeleteNote(id))) => {
+                Some((_, Some(UiAction::DeleteNote(id)))) => {
                     self.pending_delete = Some(PendingDelete::Note(*id));
                 }
-                Some((_, a)) => {
+                Some((r, None)) => {
+                    self.reminder_menu = Some(ReminderMenu {
+                        id: note.id,
+                        anchor: *r,
+                        has_reminder: note.remind_at.is_some(),
+                        minutes: 25,
+                    });
+                }
+                Some((_, Some(a))) => {
                     action = Some(a.clone());
                     if matches!(a, UiAction::TogglePinNote(_)) {
                         self.select_id_after_refresh = Some(note.id);

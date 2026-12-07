@@ -222,5 +222,17 @@
   "Image is too large (max {0} MB).": "છબી ખૂબ મોટી છે (મહત્તમ {0} MB).",
   "Table {0} × {1}": "કોષ્ટક {0} × {1}",
   "Could not open the note editor: {0}": "નોંધ સંપાદક ખોલી શકાયો નહીં: {0}",
-  "Close the note editor windows first.": "પહેલાં નોંધ સંપાદકની વિન્ડો બંધ કરો."
+  "Close the note editor windows first.": "પહેલાં નોંધ સંપાદકની વિન્ડો બંધ કરો.",
+  "Quick note": "ઝડપી નોંધ",
+  "Reminder": "રિમાઇન્ડર",
+  "Reminder set for {0}": "{0} માટે રિમાઇન્ડર સેટ કર્યું",
+  "Reminder removed": "રિમાઇન્ડર દૂર કર્યું",
+  "Reminder {0}": "રિમાઇન્ડર {0}",
+  "Remind me": "મને યાદ અપાવો",
+  "In {0} min": "{0} મિનિટમાં",
+  "In 1 hour": "1 કલાકમાં",
+  "Tomorrow at 9:00": "કાલે સવારે 9:00 વાગ્યે",
+  "Timer (minutes)": "ટાઇમર (મિનિટ)",
+  "Start": "શરૂ કરો",
+  "Remove reminder": "રિમાઇન્ડર દૂર કરો"
 }

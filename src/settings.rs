@@ -11,6 +11,7 @@ pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+V";
 /// `language` value meaning "follow Windows".
 pub const LANGUAGE_AUTO: &str = "auto";
 pub const DEFAULT_CAPTURE_HOTKEY: &str = "Ctrl+Shift+C";
+pub const DEFAULT_QUICK_NOTE_HOTKEY: &str = "Ctrl+Shift+N";
 pub const MIN_MAX_ENTRIES: usize = 20;
 pub const MAX_MAX_ENTRIES: usize = 1000;
 pub const DEFAULT_MAX_ENTRIES: usize = 500;
@@ -67,6 +68,8 @@ pub struct Settings {
     pub hotkey: String,
     /// Saves the current clipboard; registered only in hotkey_only mode.
     pub capture_hotkey: String,
+    /// Opens the popup on a new note.
+    pub quick_note_hotkey: String,
     pub auto_paste: bool,
     pub capture_mode: CaptureMode,
     /// Mode that "Resume capture" returns to (never `Paused`).
@@ -99,6 +102,7 @@ impl Default for Settings {
         Self {
             hotkey: DEFAULT_HOTKEY.to_string(),
             capture_hotkey: DEFAULT_CAPTURE_HOTKEY.to_string(),
+            quick_note_hotkey: DEFAULT_QUICK_NOTE_HOTKEY.to_string(),
             auto_paste: true,
             capture_mode: CaptureMode::Always,
             resume_capture_mode: CaptureMode::Always,
@@ -145,6 +149,9 @@ impl Settings {
         }
         if self.capture_hotkey.trim().is_empty() {
             self.capture_hotkey = DEFAULT_CAPTURE_HOTKEY.to_string();
+        }
+        if self.quick_note_hotkey.trim().is_empty() {
+            self.quick_note_hotkey = DEFAULT_QUICK_NOTE_HOTKEY.to_string();
         }
         for c in [&mut self.primary_color, &mut self.secondary_color] {
             if c.as_deref().and_then(crate::theme::parse_hex).is_none() {
@@ -283,8 +290,10 @@ pub struct SettingsPanel {
     pub page: SettingsPage,
     pub popup_input: String,
     pub capture_input: String,
+    pub quick_note_input: String,
     pub popup_status: Option<Result<String, String>>,
     pub capture_status: Option<Result<String, String>>,
+    pub quick_note_status: Option<Result<String, String>>,
     pub confirm_clear: bool,
     pub data_dir_input: String,
     pub data_dir_status: Option<Result<String, String>>,
@@ -371,6 +380,7 @@ impl SettingsPanel {
         Self {
             popup_input: settings.hotkey.clone(),
             capture_input: settings.capture_hotkey.clone(),
+            quick_note_input: settings.quick_note_hotkey.clone(),
             data_dir_input: settings.data_dir.clone().unwrap_or_default(),
             ..Default::default()
         }
@@ -380,6 +390,7 @@ impl SettingsPanel {
         match slot {
             Slot::Popup => self.popup_status = Some(status),
             Slot::Capture => self.capture_status = Some(status),
+            Slot::QuickNote => self.quick_note_status = Some(status),
         }
     }
 
@@ -820,8 +831,12 @@ impl SettingsPanel {
             theme::muted(ui, t("Largest files:"));
             ui.add_space(4.0);
             let c = theme::p();
+            let now = chrono::Utc::now();
             for f in files {
-                let size = crate::store::format_bytes(f.bytes);
+                let mut size = crate::store::format_bytes(f.bytes);
+                if let Some(m) = f.modified {
+                    size = format!("{size} · {}", crate::store::relative_time(m, now));
+                }
                 let dims = if let Some([w, h]) = f.dimensions {
                     format!("{w}×{h}, ")
                 } else {
@@ -1089,10 +1104,11 @@ impl SettingsPanel {
     fn hotkeys(&mut self, ui: &mut egui::Ui, out: &mut Vec<SettingsAction>) {
         theme::section_title(ui, t("Hotkeys"));
         let row_w = ui.available_width();
-        for slot in [Slot::Popup, Slot::Capture] {
+        for slot in Slot::ALL {
             let (input, status) = match slot {
                 Slot::Popup => (&mut self.popup_input, &self.popup_status),
                 Slot::Capture => (&mut self.capture_input, &self.capture_status),
+                Slot::QuickNote => (&mut self.quick_note_input, &self.quick_note_status),
             };
             ui.add_space(4.0);
             ui.label(slot.label());
@@ -1124,7 +1140,7 @@ impl SettingsPanel {
         theme::muted(
             ui,
             "Format: Ctrl+Shift+V, Alt+Space, Ctrl+Alt+F9. The capture hotkey is \
-             only active in Hotkey mode.",
+             only active in Hotkey mode. Quick note opens a new note; Esc saves it.",
         );
     }
 }

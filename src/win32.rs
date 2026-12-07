@@ -363,6 +363,33 @@ pub fn acquire_single_instance() -> Option<InstanceGuard> {
 
 // ---------------------------------------------------------- language
 
+/// A date in the user's short date format (Settings → Time & language),
+/// e.g. "07-12-2026" or "12/7/2026". None if Windows cannot format it.
+pub fn short_date(year: i32, month: u32, day: u32) -> Option<String> {
+    use windows::Win32::Foundation::SYSTEMTIME;
+    use windows::Win32::Globalization::{DATE_SHORTDATE, GetDateFormatEx};
+    let st = SYSTEMTIME {
+        wYear: u16::try_from(year).ok()?,
+        wMonth: month as u16,
+        wDay: day as u16,
+        ..Default::default()
+    };
+    let mut buf = [0u16; 80];
+    // SAFETY: `st` lives for the call; null locale = the user's default.
+    let n = unsafe {
+        GetDateFormatEx(
+            windows::core::PCWSTR::null(),
+            DATE_SHORTDATE,
+            Some(&st),
+            windows::core::PCWSTR::null(),
+            Some(&mut buf),
+            windows::core::PCWSTR::null(),
+        )
+    };
+    // n counts the terminating null.
+    (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
+}
+
 /// The user's Windows display languages, most preferred first, as BCP-47
 /// tags ("es-MX", "zh-Hans-CN"). Empty if Windows does not say.
 pub fn preferred_ui_languages() -> Vec<String> {

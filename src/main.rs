@@ -268,6 +268,10 @@ fn main() {
                         tracing::warn!("startup capture hotkey failed: {e}");
                         hotkey_errors.push((Slot::Capture, e));
                     }
+                    if let Err(e) = h.set(Slot::QuickNote, &store.settings.quick_note_hotkey) {
+                        tracing::warn!("startup quick note hotkey failed: {e}");
+                        hotkey_errors.push((Slot::QuickNote, e));
+                    }
                     let tx = events_tx.clone();
                     let ctx = ctx.clone();
                     GlobalHotKeyEvent::set_event_handler(Some(move |event| {

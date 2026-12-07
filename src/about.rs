@@ -1,5 +1,5 @@
 //! About dialog and branding (F9): a centred white card with the logo,
-//! name, version, tagline and website link.
+//! name, version and tagline, whose brand name links to the website.
 
 use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke};
 
@@ -12,6 +12,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Must appear exactly like this (F9.2).
 pub const TAGLINE: &str = "A product of BreysonLabs";
 pub const WEBSITE: &str = "https://breysonlabs.in";
+/// The part of the tagline that links to the website.
+const BRAND: &str = "BreysonLabs";
 
 /// Holds the logo texture once it has been uploaded.
 pub struct About {
@@ -75,22 +77,39 @@ impl About {
                             .color(c.text_muted),
                     );
                     ui.add_space(10.0);
-                    ui.label(
-                        RichText::new(t(TAGLINE))
-                            .font(theme::regular(14.0))
-                            .color(c.text_muted),
-                    );
-                    let link = ui
-                        .link(
-                            RichText::new(WEBSITE)
-                                .font(theme::regular(14.0))
-                                .color(c.accent_text)
-                                .underline(),
-                        )
-                        .on_hover_text(t("Open in your browser"));
-                    if link.clicked() {
-                        self.error = crate::platform::shell_open(WEBSITE).err();
-                    }
+                    // "A product of BreysonLabs" with the brand name as the
+                    // website link; every translation keeps the name as is.
+                    let tagline = t(TAGLINE);
+                    let (before, after) = tagline.split_once(BRAND).unwrap_or((tagline, ""));
+                    let font = theme::regular(14.0);
+                    let width: f32 = [before, BRAND, after]
+                        .iter()
+                        .map(|s| {
+                            ui.painter()
+                                .layout_no_wrap(s.to_string(), font.clone(), c.text)
+                                .size()
+                                .x
+                        })
+                        .sum();
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+                        let muted =
+                            |s: &str| RichText::new(s).font(font.clone()).color(c.text_muted);
+                        ui.label(muted(before));
+                        let link = ui
+                            .link(
+                                RichText::new(BRAND)
+                                    .font(font.clone())
+                                    .color(c.accent_text)
+                                    .underline(),
+                            )
+                            .on_hover_text(t("Open in your browser"));
+                        if link.clicked() {
+                            self.error = crate::platform::shell_open(WEBSITE).err();
+                        }
+                        ui.label(muted(after));
+                    });
                     if let Some(e) = &self.error {
                         ui.colored_label(c.err, e);
                     }
