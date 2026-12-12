@@ -62,6 +62,11 @@ pub enum AppEvent {
         id: Uuid,
         closed: bool,
     },
+    /// A Snooze button was clicked on a note's reminder notification.
+    Snooze {
+        id: Uuid,
+        minutes: u32,
+    },
 }
 
 /// A running note editor process.
@@ -415,6 +420,10 @@ impl CopyThatApp {
                     } else {
                         self.show_popup(ctx, foreground, View::List);
                     }
+                }
+                AppEvent::Snooze { id, minutes } => {
+                    let at = Utc::now() + chrono::Duration::minutes(minutes.into());
+                    self.set_reminder(id, Some(at));
                 }
                 AppEvent::Editor { id, closed } => {
                     self.apply_note_drafts();
@@ -774,10 +783,24 @@ impl CopyThatApp {
         for note in self.notes.take_due(now) {
             let title = note.display_title().unwrap_or(t("Untitled note"));
             tracing::info!("reminder for note {}", note.id);
-            let shown = self
-                .tray
-                .as_ref()
-                .is_some_and(|tray| tray.notify(t("Reminder"), title));
+            #[cfg(target_os = "windows")]
+            let toast = {
+                let (tx, ctx, id) = (self.events_tx.clone(), ctx.clone(), note.id);
+                let snooze = [5, 10].map(|m| (m, tf("Snooze {0} min", &[&m])));
+                crate::platform::reminder_toast(t("Reminder"), title, &snooze, move |minutes| {
+                    let _ = tx.send(AppEvent::Snooze { id, minutes });
+                    ctx.request_repaint();
+                })
+                .inspect_err(|e| tracing::warn!("reminder toast failed: {e}"))
+                .is_ok()
+            };
+            #[cfg(not(target_os = "windows"))]
+            let toast = false; // shortcut: no Snooze buttons off Windows; add via the OS notification APIs if needed
+            let shown = toast
+                || self
+                    .tray
+                    .as_ref()
+                    .is_some_and(|tray| tray.notify(t("Reminder"), title));
             if !shown {
                 tracing::warn!("reminder notification could not be shown");
             }
@@ -1244,6 +1267,35 @@ impl CopyThatApp {
         ctx.request_repaint();
     }
 
+    /// "Restart now" after an update: start the new version, then quit. The
+    /// new one waits for this process to exit (see `updater::RESTARTED_ARG`).
+    fn restart(&mut self) {
+        // Open editors would lose their connection: close them first.
+        self.editors.retain(|_, p| p.running());
+        if !self.editors.is_empty() {
+            self.ui
+                .about
+                .set_error(t("Close the note editor windows first.").to_string());
+            return;
+        }
+        let installed = self.update_state.lock().unwrap().installed_exe.clone();
+        let exe = match installed.map_or_else(std::env::current_exe, Ok) {
+            Ok(exe) => exe,
+            Err(e) => return self.ui.about.set_error(e.to_string()),
+        };
+        self.flush();
+        match updater::launch_new_version(&exe) {
+            Ok(()) => {
+                tracing::info!("restarting into {}", exe.display());
+                self.quit();
+            }
+            Err(e) => {
+                tracing::error!("restart failed: {e}");
+                self.ui.about.set_error(tf("Could not restart: {0}", &[&e]));
+            }
+        }
+    }
+
     fn quit(&mut self) -> ! {
         self.flush();
         // Drop the tray icon first so it does not linger in the tray.
@@ -1382,6 +1434,9 @@ impl eframe::App for CopyThatApp {
             if !self.visible {
                 break;
             }
+        }
+        if std::mem::take(&mut self.ui.about.restart_requested) {
+            self.restart();
         }
     }
 

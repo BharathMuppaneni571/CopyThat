@@ -23,6 +23,8 @@ pub struct About {
     error: Option<String>,
     /// "Update now" sent the user to the download page (no self-update here).
     manual_update: bool,
+    /// "Restart now" was clicked; the app restarts into the new version.
+    pub restart_requested: bool,
 }
 
 impl Default for About {
@@ -33,7 +35,15 @@ impl Default for About {
             logo: None,
             error: None,
             manual_update: false,
+            restart_requested: false,
         }
+    }
+}
+
+impl About {
+    /// Show an error in the dialog (e.g. the restart failed).
+    pub fn set_error(&mut self, e: String) {
+        self.error = Some(e);
     }
 }
 
@@ -122,6 +132,11 @@ impl About {
                             c.accent_text,
                             t("Update installed. Restart CopyThat to use the new version."),
                         );
+                        let restart = theme::primary_button(t("Restart now"))
+                            .min_size(egui::vec2(ui.available_width(), 36.0));
+                        if ui.add(restart).clicked() {
+                            self.restart_requested = true;
+                        }
                     } else if us.downloading {
                         ui.horizontal(|ui| {
                             ui.spinner();

@@ -113,13 +113,45 @@ struct ReminderMenu {
     has_reminder: bool,
     /// The custom timer's length.
     minutes: u32,
+    /// The typed date and time, local, as `DATE_TIME_FORMAT`.
+    when: String,
 }
 
-/// 9:00 tomorrow, local time.
-fn tomorrow_at_nine() -> Option<chrono::DateTime<Utc>> {
-    let day = chrono::Local::now().date_naive().succ_opt()?;
-    let local = day
-        .and_hms_opt(9, 0, 0)?
+const DATE_TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
+
+impl ReminderMenu {
+    fn new(id: Uuid, anchor: egui::Rect, remind_at: Option<chrono::DateTime<Utc>>) -> Self {
+        use chrono::Timelike;
+        // The field starts at the note's reminder, else the next whole hour.
+        let now = chrono::Local::now();
+        let at = remind_at
+            .map(|at| at.with_timezone(&chrono::Local))
+            .filter(|at| *at > now)
+            .unwrap_or_else(|| now + chrono::Duration::minutes(i64::from(60 - now.minute())));
+        Self {
+            id,
+            anchor,
+            has_reminder: remind_at.is_some(),
+            minutes: 25,
+            when: at.format(DATE_TIME_FORMAT).to_string(),
+        }
+    }
+}
+
+/// Typed local date and time ("2026-12-24 18:30") as UTC.
+fn parse_local(s: &str) -> Option<chrono::DateTime<Utc>> {
+    let naive = chrono::NaiveDateTime::parse_from_str(s.trim(), DATE_TIME_FORMAT).ok()?;
+    let local = naive.and_local_timezone(chrono::Local).earliest()?;
+    Some(local.with_timezone(&Utc))
+}
+
+/// `hour:minute` local time, `day` days from today.
+fn local_at(day: u32, hour: u32, minute: u32) -> Option<chrono::DateTime<Utc>> {
+    let date = chrono::Local::now()
+        .date_naive()
+        .checked_add_days(chrono::Days::new(day.into()))?;
+    let local = date
+        .and_hms_opt(hour, minute, 0)?
         .and_local_timezone(chrono::Local)
         .earliest()?;
     Some(local.with_timezone(&Utc))
@@ -511,7 +543,7 @@ impl PopupUi {
                         if item(ui, t("In 1 hour")) {
                             chosen = Some(Some(now + chrono::Duration::hours(1)));
                         }
-                        if let Some(at) = tomorrow_at_nine()
+                        if let Some(at) = local_at(1, 9, 0)
                             && item(ui, t("Tomorrow at 9:00"))
                         {
                             chosen = Some(Some(at));
@@ -536,6 +568,24 @@ impl PopupUi {
                                 ));
                             }
                         });
+                        ui.add_space(4.0);
+                        ui.label(
+                            egui::RichText::new(t("Date and time"))
+                                .font(theme::regular(12.0))
+                                .color(c.text_muted),
+                        );
+                        let picked = parse_local(&menu.when).filter(|at| *at > now);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut menu.when)
+                                .hint_text("YYYY-MM-DD HH:MM")
+                                .text_color(if picked.is_some() { c.text } else { c.err })
+                                .desired_width(f32::INFINITY),
+                        );
+                        let set = theme::primary_button(t("Set"))
+                            .min_size(vec2(ui.available_width(), 28.0));
+                        if ui.add_enabled(picked.is_some(), set).clicked() {
+                            chosen = Some(picked);
+                        }
                         if menu.has_reminder {
                             ui.add_space(4.0);
                             if item(ui, t("Remove reminder")) {
@@ -1595,12 +1645,7 @@ impl PopupUi {
                     self.pending_delete = Some(PendingDelete::Note(*id));
                 }
                 Some((r, None)) => {
-                    self.reminder_menu = Some(ReminderMenu {
-                        id: note.id,
-                        anchor: *r,
-                        has_reminder: note.remind_at.is_some(),
-                        minutes: 25,
-                    });
+                    self.reminder_menu = Some(ReminderMenu::new(note.id, *r, note.remind_at));
                 }
                 Some((_, Some(a))) => {
                     action = Some(a.clone());
@@ -1946,6 +1991,17 @@ fn paint_row_button(
 mod tests {
     use super::*;
     use crate::store::Source;
+
+    #[test]
+    fn typed_reminder_time_parses() {
+        use chrono::Timelike;
+        let at = parse_local(" 2030-01-02 18:30 ").unwrap();
+        let local = at.with_timezone(&chrono::Local);
+        assert_eq!((local.hour(), local.minute()), (18, 30));
+        assert!(parse_local("2030-01-02").is_none());
+        assert!(parse_local("2030-13-02 18:30").is_none());
+        assert!(parse_local("tomorrow").is_none());
+    }
 
     #[test]
     fn tabs_split_pinned_and_unpinned() {

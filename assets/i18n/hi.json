@@ -234,5 +234,10 @@
   "Tomorrow at 9:00": "कल सुबह 9:00 बजे",
   "Timer (minutes)": "टाइमर (मिनट)",
   "Start": "शुरू करें",
-  "Remove reminder": "रिमाइंडर हटाएँ"
+  "Remove reminder": "रिमाइंडर हटाएँ",
+  "Restart now": "अभी पुनः आरंभ करें",
+  "Could not restart: {0}": "पुनः आरंभ नहीं हो सका: {0}",
+  "Date and time": "दिनांक और समय",
+  "Set": "सेट करें",
+  "Snooze {0} min": "{0} मिनट बाद याद दिलाएँ"
 }

@@ -31,6 +31,21 @@ pub struct UpdateState {
     pub error: Option<String>,
     pub done: bool,
     pub up_to_date: bool,
+    /// Where the new version was installed (set with `done`).
+    pub installed_exe: Option<std::path::PathBuf>,
+}
+
+/// Passed to the new version by "Restart now": it waits for this process
+/// to exit instead of quitting as a second instance.
+pub const RESTARTED_ARG: &str = "--restarted";
+
+/// Start the installed version; the caller then quits.
+pub fn launch_new_version(exe: &std::path::Path) -> Result<(), String> {
+    std::process::Command::new(exe)
+        .arg(RESTARTED_ARG)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 pub type SharedState = Arc<Mutex<UpdateState>>;
@@ -95,9 +110,10 @@ pub fn download_and_replace(state: SharedState, ctx: eframe::egui::Context) {
             let mut s = state.lock().unwrap();
             s.downloading = false;
             match result {
-                Ok(()) => {
+                Ok(exe) => {
                     tracing::info!("update downloaded: {}", info.version);
                     s.done = true;
+                    s.installed_exe = Some(exe);
                 }
                 Err(e) => {
                     tracing::error!("update download failed: {e}");
@@ -179,7 +195,8 @@ fn is_platform_asset(name: &str) -> bool {
     }
 }
 
-fn do_replace(info: &ReleaseInfo) -> Result<(), String> {
+/// Returns the path the new version now lives at.
+fn do_replace(info: &ReleaseInfo) -> Result<std::path::PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or("cannot find exe directory")?;
     let (new_name, old_name) = if cfg!(target_os = "windows") {
@@ -211,7 +228,7 @@ fn do_replace(info: &ReleaseInfo) -> Result<(), String> {
         format!("rename new exe: {e}")
     })?;
 
-    Ok(())
+    Ok(exe)
 }
 
 /// HTTP client that trusts the operating system's certificate store, like

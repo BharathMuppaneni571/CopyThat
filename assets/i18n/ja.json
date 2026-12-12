@@ -234,5 +234,10 @@
   "Tomorrow at 9:00": "明日 9:00",
   "Timer (minutes)": "タイマー（分）",
   "Start": "開始",
-  "Remove reminder": "リマインダーを削除"
+  "Remove reminder": "リマインダーを削除",
+  "Restart now": "今すぐ再起動",
+  "Could not restart: {0}": "再起動できませんでした: {0}",
+  "Date and time": "日付と時刻",
+  "Set": "設定",
+  "Snooze {0} min": "{0} 分後に再通知"
 }

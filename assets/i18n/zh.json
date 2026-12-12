@@ -234,5 +234,10 @@
   "Tomorrow at 9:00": "明天 9:00",
   "Timer (minutes)": "计时器（分钟）",
   "Start": "开始",
-  "Remove reminder": "移除提醒"
+  "Remove reminder": "移除提醒",
+  "Restart now": "立即重启",
+  "Could not restart: {0}": "无法重启：{0}",
+  "Date and time": "日期和时间",
+  "Set": "设置",
+  "Snooze {0} min": "{0} 分钟后再提醒"
 }

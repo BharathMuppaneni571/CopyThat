@@ -234,5 +234,10 @@
   "Tomorrow at 9:00": "Domani alle 9:00",
   "Timer (minutes)": "Timer (minuti)",
   "Start": "Avvia",
-  "Remove reminder": "Rimuovi promemoria"
+  "Remove reminder": "Rimuovi promemoria",
+  "Restart now": "Riavvia ora",
+  "Could not restart: {0}": "Impossibile riavviare: {0}",
+  "Date and time": "Data e ora",
+  "Set": "Imposta",
+  "Snooze {0} min": "Posticipa di {0} min"
 }

@@ -65,8 +65,18 @@ fn main() {
     }
     init_logging(&data_dir, "copythat");
 
-    // Second launch: exit quietly.
-    let Some(_instance) = win32::acquire_single_instance() else {
+    // Second launch: exit quietly. After "Restart now" the old version is
+    // still closing, so wait up to 10 s for it.
+    let restarted = std::env::args().any(|a| a == copythat::updater::RESTARTED_ARG);
+    let mut instance = win32::acquire_single_instance();
+    for _ in 0..50 {
+        if instance.is_some() || !restarted {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        instance = win32::acquire_single_instance();
+    }
+    let Some(_instance) = instance else {
         tracing::info!("another instance is already running; exiting");
         return;
     };

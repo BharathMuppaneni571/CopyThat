@@ -2,7 +2,8 @@
 //!
 //! Every function here works for a normal user. Nothing touches HKLM,
 //! services or system folders. The only registry access is the per-user
-//! `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` key.
+//! `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` key and the toast
+//! app id under `HKCU\Software\Classes\AppUserModelId`.
 
 #![allow(unsafe_code)]
 
@@ -299,6 +300,71 @@ fn tray_notify_id(tray_window: isize, icon_id: u32, title: &str, text: &str) -> 
     unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) }.as_bool()
 }
 
+/// A reminder toast with one button per `(minutes, label)` in `snooze`.
+/// `on_snooze` runs on a system thread when a button is clicked while the
+/// app is running. Err if toasts are unavailable (use `tray_notify` then).
+pub fn reminder_toast(
+    title: &str,
+    text: &str,
+    snooze: &[(u32, String)],
+    on_snooze: impl Fn(u32) + Send + 'static,
+) -> windows::core::Result<()> {
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::Foundation::TypedEventHandler;
+    use windows::UI::Notifications::{
+        ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
+    };
+    use windows::core::{HSTRING, Interface};
+
+    const AUMID: &str = "BreysonLabs.CopyThat";
+    // An unpackaged app shows toasts under an id registered in HKCU.
+    let name: Vec<u16> = "CopyThat\0".encode_utf16().collect();
+    // SAFETY: HKCU only; static key strings; `name` is NUL-terminated and
+    // outlives the call, and the size is its length in bytes. A failure
+    // shows up as Show() failing below.
+    let _ = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Classes\\AppUserModelId\\BreysonLabs.CopyThat"),
+            w!("DisplayName"),
+            REG_SZ.0,
+            Some(name.as_ptr() as *const c_void),
+            (name.len() * 2) as u32,
+        )
+    };
+
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let actions: String = snooze
+        .iter()
+        .map(|(m, label)| format!(r#"<action content="{}" arguments="{m}"/>"#, esc(label)))
+        .collect();
+    let xml = format!(
+        r#"<toast scenario="reminder"><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text></binding></visual><actions>{actions}</actions></toast>"#,
+        esc(title),
+        esc(text)
+    );
+    let doc = XmlDocument::new()?;
+    doc.LoadXml(&HSTRING::from(xml))?;
+    let toast = ToastNotification::CreateToastNotification(&doc)?;
+    toast.Activated(&TypedEventHandler::new(
+        move |_, args: windows::core::Ref<windows::core::IInspectable>| {
+            if let Some(args) = args.as_ref() {
+                let args: ToastActivatedEventArgs = args.cast()?;
+                if let Ok(m) = args.Arguments()?.to_string().parse() {
+                    on_snooze(m);
+                }
+            }
+            Ok(())
+        },
+    ))?;
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?.Show(&toast)
+}
+
 /// Modal error message (used before the UI exists, e.g. no data folder).
 pub fn error_box(title: &str, text: &str) {
     let title: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
@@ -350,7 +416,13 @@ pub fn acquire_single_instance() -> Option<InstanceGuard> {
     let last = unsafe { GetLastError() };
     match handle {
         Ok(h) if last != ERROR_ALREADY_EXISTS => Some(InstanceGuard { _handle: h }),
-        Ok(_) => None,
+        Ok(h) => {
+            // Our handle would keep the mutex alive after the other instance
+            // exits, so a retry (see `updater::RESTARTED_ARG`) could never win.
+            // SAFETY: `h` is a handle we own and do not use again.
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(h) };
+            None
+        }
         // If the mutex cannot be created at all, do not block startup.
         Err(e) => {
             tracing::warn!("single-instance mutex failed: {e}; continuing");

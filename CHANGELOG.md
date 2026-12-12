@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.0.7 — Reminder dates, snooze and restart after update
+
+Added
+- Reminders at a date and time: the bell menu has a "Date and time" field
+  (`YYYY-MM-DD HH:MM`, local time) with a Set button. It starts at the
+  note's reminder or the next whole hour; a past or unreadable time is
+  shown in red and cannot be set.
+- Snooze on Windows: reminder notifications have "Snooze 5 min" and
+  "Snooze 10 min" buttons. Other systems keep the tray notification.
+- "Restart now" in About once an update is installed: starts the new
+  version and closes this one. Note editor windows must be closed first.
+
 ## v0.0.6 — Quick notes and reminders
 
 Added

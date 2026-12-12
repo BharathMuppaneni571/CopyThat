@@ -234,5 +234,10 @@
   "Tomorrow at 9:00": "Mañana a las 9:00",
   "Timer (minutes)": "Temporizador (minutos)",
   "Start": "Iniciar",
-  "Remove reminder": "Quitar recordatorio"
+  "Remove reminder": "Quitar recordatorio",
+  "Restart now": "Reiniciar ahora",
+  "Could not restart: {0}": "No se pudo reiniciar: {0}",
+  "Date and time": "Fecha y hora",
+  "Set": "Establecer",
+  "Snooze {0} min": "Posponer {0} min"
 }

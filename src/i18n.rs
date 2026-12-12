@@ -456,6 +456,11 @@ pub const KEYS: &[&str] = &[
     "Timer (minutes)",
     "Start",
     "Remove reminder",
+    "Date and time",
+    "Set",
+    "Snooze {0} min",
+    "Restart now",
+    "Could not restart: {0}",
 ];
 
 #[cfg(test)]
