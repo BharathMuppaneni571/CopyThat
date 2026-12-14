@@ -222,6 +222,10 @@ pub enum SettingsAction {
     SetStartWithWindows(bool),
     ClearUnpinned,
     OpenDataFolder,
+    /// Write every note to a new folder of Markdown files.
+    ExportNotes,
+    /// Pick Markdown or text files and add them as notes.
+    ImportNotes,
     /// Open a folder in the file manager.
     OpenFolder(std::path::PathBuf),
     /// None = back to the design default.
@@ -297,6 +301,8 @@ pub struct SettingsPanel {
     pub confirm_clear: bool,
     pub data_dir_input: String,
     pub data_dir_status: Option<Result<String, String>>,
+    /// The last notes export's result.
+    pub notes_status: Option<Result<String, String>>,
     preview: Option<StoragePreview>,
 }
 
@@ -939,6 +945,38 @@ impl SettingsPanel {
                     out.push(SettingsAction::OpenDataFolder);
                 }
             });
+        }
+
+        // ---- Notes
+        ui.add_space(6.0);
+        theme::hairline(ui);
+        ui.add_space(6.0);
+        theme::section_title(ui, t("Notes"));
+        ui.horizontal(|ui| {
+            if ui
+                .add(theme::secondary_button(t("Export notes as Markdown")))
+                .clicked()
+            {
+                out.push(SettingsAction::ExportNotes);
+            }
+            if ui.add(theme::secondary_button(t("Import notes"))).clicked() {
+                out.push(SettingsAction::ImportNotes);
+            }
+        });
+        theme::muted(
+            ui,
+            t(
+                "Export saves each note as a .md file in a new folder in Documents. Import adds .md and .txt files as new notes.",
+            ),
+        );
+        match &self.notes_status {
+            Some(Ok(m)) => {
+                ui.colored_label(theme::p().accent_text, m);
+            }
+            Some(Err(m)) => {
+                ui.colored_label(theme::p().err, m);
+            }
+            None => {}
         }
 
         // ---- Data Location

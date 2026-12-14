@@ -309,5 +309,15 @@
   "UPPERCASE": "ದೊಡ್ಡಕ್ಷರಗಳು (UPPERCASE)",
   "lowercase": "ಸಣ್ಣಕ್ಷರಗಳು (lowercase)",
   "Nothing to paste": "ಅಂಟಿಸಲು ಏನೂ ಇಲ್ಲ",
-  "Shift+Enter paste as": "Shift+Enter ಹೀಗೆ ಅಂಟಿಸಿ"
+  "Shift+Enter paste as": "Shift+Enter ಹೀಗೆ ಅಂಟಿಸಿ",
+  "Export notes as Markdown": "ಟಿಪ್ಪಣಿಗಳನ್ನು Markdown ಆಗಿ ರಫ್ತು ಮಾಡಿ",
+  "Import notes": "ಟಿಪ್ಪಣಿಗಳನ್ನು ಆಮದು ಮಾಡಿ",
+  "Export saves each note as a .md file in a new folder in Documents. Import adds .md and .txt files as new notes.": "ರಫ್ತು ಪ್ರತಿ ಟಿಪ್ಪಣಿಯನ್ನು Documents ನಲ್ಲಿನ ಹೊಸ ಫೋಲ್ಡರ್‌ನಲ್ಲಿ .md ಫೈಲ್ ಆಗಿ ಉಳಿಸುತ್ತದೆ. ಆಮದು .md ಮತ್ತು .txt ಫೈಲ್‌ಗಳನ್ನು ಹೊಸ ಟಿಪ್ಪಣಿಗಳಾಗಿ ಸೇರಿಸುತ್ತದೆ.",
+  "There are no notes to export.": "ರಫ್ತು ಮಾಡಲು ಯಾವುದೇ ಟಿಪ್ಪಣಿ ಇಲ್ಲ.",
+  "Could not find your Documents folder.": "ನಿಮ್ಮ Documents ಫೋಲ್ಡರ್ ಸಿಗಲಿಲ್ಲ.",
+  "Exported {0} notes to {1}": "{0} ಟಿಪ್ಪಣಿಗಳನ್ನು {1} ಗೆ ರಫ್ತು ಮಾಡಲಾಗಿದೆ",
+  "Could not export notes: {0}": "ಟಿಪ್ಪಣಿಗಳನ್ನು ರಫ್ತು ಮಾಡಲಾಗಲಿಲ್ಲ: {0}",
+  "Imported {0} notes": "{0} ಟಿಪ್ಪಣಿಗಳನ್ನು ಆಮದು ಮಾಡಲಾಗಿದೆ",
+  "Imported {0} notes. {1} files could not be read.": "{0} ಟಿಪ್ಪಣಿಗಳನ್ನು ಆಮದು ಮಾಡಲಾಗಿದೆ. {1} ಫೈಲ್‌ಗಳನ್ನು ಓದಲಾಗಲಿಲ್ಲ.",
+  "Could not open the file picker: {0}": "ಫೈಲ್ ಆಯ್ಕೆ ತೆರೆಯಲಾಗಲಿಲ್ಲ: {0}"
 }

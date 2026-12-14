@@ -599,6 +599,39 @@ impl NoteStore {
         true
     }
 
+    /// Add notes read from Markdown files at the top, in the order given.
+    /// Blank ones are skipped. Returns the new notes' ids.
+    pub fn import(&mut self, imported: Vec<crate::markdown::ImportedNote>) -> Vec<Uuid> {
+        let now = Utc::now();
+        let mut ids = Vec::new();
+        for item in imported {
+            if Note::is_blank(&item.title, &item.text) {
+                continue;
+            }
+            let created_at = item.created_at.unwrap_or(now).min(now);
+            let note = Note {
+                id: Uuid::new_v4(),
+                title: item.title.trim().to_string(),
+                text: item.text,
+                html: None,
+                created_at,
+                updated_at: item.updated_at.unwrap_or(created_at).clamp(created_at, now),
+                pinned: item.pinned && !item.archived,
+                remind_at: None,
+                color: item.color,
+                labels: clean_labels(&item.labels),
+                repeat: None,
+                archived: item.archived,
+            };
+            ids.push(note.id);
+            self.notes.insert(ids.len() - 1, note);
+        }
+        if !ids.is_empty() {
+            self.touch();
+        }
+        ids
+    }
+
     /// Every label in use, once each (ignoring case), sorted.
     pub fn all_labels(&self) -> Vec<String> {
         let mut all: Vec<String> = Vec::new();
@@ -976,6 +1009,40 @@ mod tests {
         let note = s.get(a).unwrap();
         assert_eq!(note.color, Some(NoteColor::Blue));
         assert_eq!(note.labels, ["Work", "home office"]);
+    }
+
+    #[test]
+    fn imported_notes_go_on_top_in_order() {
+        use crate::markdown::ImportedNote;
+        let (_dir, mut s) = store();
+        let SaveOutcome::Created(old) = s.save(None, "Old", "body") else {
+            panic!()
+        };
+        let future = Utc::now() + chrono::Duration::days(30);
+        let ids = s.import(vec![
+            ImportedNote {
+                title: "First".into(),
+                text: "a".into(),
+                pinned: true,
+                archived: true,
+                created_at: Some(future),
+                labels: vec!["Work".into(), "work".into()],
+                ..Default::default()
+            },
+            ImportedNote::default(),
+            ImportedNote {
+                title: "Second".into(),
+                ..Default::default()
+            },
+        ]);
+        assert_eq!(ids.len(), 2, "the blank one is skipped");
+        let order: Vec<Uuid> = s.notes.iter().map(|n| n.id).collect();
+        assert_eq!(order, [ids[0], ids[1], old]);
+        let first = s.get(ids[0]).unwrap();
+        assert!(first.archived && !first.pinned);
+        assert_eq!(first.labels, ["Work"]);
+        assert!(first.created_at <= Utc::now(), "no dates in the future");
+        assert!(s.is_dirty());
     }
 
     #[test]

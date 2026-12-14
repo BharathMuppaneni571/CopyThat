@@ -103,6 +103,64 @@ pub fn tray_notify(_tray_window: isize, _title: &str, _text: &str) -> bool {
     }
 }
 
+/// Ask for text files to import with the desktop's file picker (zenity,
+/// else kdialog). Blocks until the picker closes. `Ok(None)` = cancelled.
+pub fn pick_text_files(title: &str) -> Result<Option<Vec<std::path::PathBuf>>, String> {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+    let attempts: [(&str, Vec<String>); 2] = [
+        (
+            "zenity",
+            vec![
+                "--file-selection".into(),
+                "--multiple".into(),
+                "--separator=\n".into(),
+                format!("--title={title}"),
+                "--file-filter=Markdown and text | *.md *.markdown *.txt".into(),
+            ],
+        ),
+        (
+            "kdialog",
+            vec![
+                "--title".into(),
+                title.into(),
+                "--getopenfilename".into(),
+                "--multiple".into(),
+                "--separate-output".into(),
+                home,
+                "*.md *.markdown *.txt|Markdown and text files".into(),
+            ],
+        ),
+    ];
+    for (program, args) in attempts {
+        let out = match Command::new(program)
+            .args(&args)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+        {
+            Ok(out) => out,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("{program} failed: {e}")),
+        };
+        // Both exit with 1 when the picker is cancelled.
+        if !out.status.success() {
+            return Ok(None);
+        }
+        return Ok(Some(split_paths(&out.stdout)));
+    }
+    Err("no file picker found (install zenity or kdialog)".into())
+}
+
+/// One path per line, as the pickers print them.
+fn split_paths(stdout: &[u8]) -> Vec<std::path::PathBuf> {
+    String::from_utf8_lossy(stdout)
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.is_empty())
+        .map(std::path::PathBuf::from)
+        .collect()
+}
+
 /// True when the installed `notify-send` takes `--action` (libnotify 0.7.10
 /// or newer). Asked once; older versions only show plain notifications.
 fn notify_send_has_actions() -> bool {

@@ -25,7 +25,7 @@ use crate::notes::{self, NoteStore, SaveOutcome};
 use crate::ocr;
 use crate::paste;
 use crate::platform::{self as win32, WindowHandle};
-use crate::popup_ui::{PopupData, PopupUi, UiAction, View};
+use crate::popup_ui::{PopupData, PopupUi, Tab, UiAction, View};
 use crate::settings::{CaptureMode, SettingsAction, SettingsPanel};
 use crate::store::{AddOutcome, EntryKind, Source, Store};
 use crate::tray::{Tray, TrayCommand};
@@ -67,6 +67,9 @@ pub enum AppEvent {
         id: Uuid,
         minutes: u32,
     },
+    /// The file picker for importing notes closed: the chosen files, None
+    /// when cancelled.
+    ImportPicked(Result<Option<Vec<PathBuf>>, String>),
 }
 
 /// A running note editor process.
@@ -155,6 +158,8 @@ pub struct CopyThatApp {
     ocr_tx: Sender<ocr::OcrTask>,
     ocr_rx: Receiver<ocr::OcrResult>,
     pub ocr_pending: HashSet<Uuid>,
+    /// The import file picker is open (the popup is hidden meanwhile).
+    importing: bool,
 }
 
 impl CopyThatApp {
@@ -208,6 +213,7 @@ impl CopyThatApp {
             ocr_tx: deps.ocr_tx,
             ocr_rx: deps.ocr_rx,
             ocr_pending: HashSet::new(),
+            importing: false,
         };
         app.remove_missing_images();
         app.queue_ocr_backfill();
@@ -421,6 +427,7 @@ impl CopyThatApp {
                         self.show_popup(ctx, foreground, View::List);
                     }
                 }
+                AppEvent::ImportPicked(picked) => self.finish_import(ctx, picked),
                 AppEvent::Snooze { id, minutes } => {
                     // Keeps a repeating reminder's schedule.
                     let at = Utc::now() + chrono::Duration::minutes(minutes.into());
@@ -782,6 +789,119 @@ impl CopyThatApp {
             UiAction::Close => self.dismiss(ctx),
             UiAction::Settings(a) => self.apply_settings_action(ctx, a),
         }
+    }
+
+    /// Write every note, archived ones too, to a new folder of Markdown
+    /// files in Documents, then open the folder.
+    fn export_notes(&mut self) {
+        self.apply_note_drafts();
+        let status = if self.notes.notes.is_empty() {
+            Err(t("There are no notes to export.").to_string())
+        } else {
+            match crate::markdown::default_export_parent() {
+                None => Err(t("Could not find your Documents folder.").to_string()),
+                Some(parent) => {
+                    let dir =
+                        parent.join(crate::markdown::export_folder_name(chrono::Local::now()));
+                    let images = notes::note_images_dir(&self.data_dir);
+                    match crate::markdown::export_notes(&self.notes.notes, &images, &dir) {
+                        Ok(done) => {
+                            tracing::info!(
+                                "exported {} notes and {} images",
+                                done.notes,
+                                done.images
+                            );
+                            self.open_folder(dir.clone());
+                            Ok(tf(
+                                "Exported {0} notes to {1}",
+                                &[&done.notes, &dir.display()],
+                            ))
+                        }
+                        Err(e) => {
+                            tracing::error!("note export failed: {e}");
+                            Err(tf("Could not export notes: {0}", &[&e]))
+                        }
+                    }
+                }
+            }
+        };
+        self.ui.settings_panel.notes_status = Some(status);
+    }
+
+    /// Hide the popup and open the system file picker on its own thread.
+    fn start_import(&mut self, ctx: &egui::Context) {
+        if self.importing {
+            return;
+        }
+        self.importing = true;
+        self.ui.settings_panel.notes_status = None;
+        self.hide_popup(ctx);
+        let (tx, ctx) = (self.events_tx.clone(), ctx.clone());
+        let title = t("Import notes");
+        let started = std::thread::Builder::new()
+            .name("import-picker".into())
+            .spawn(move || {
+                let _ = tx.send(AppEvent::ImportPicked(win32::pick_text_files(title)));
+                ctx.request_repaint();
+            });
+        if let Err(e) = started {
+            self.importing = false;
+            self.finish_import_error(e.to_string());
+        }
+    }
+
+    /// Add the picked files as notes and show them on the Notes tab.
+    fn finish_import(&mut self, ctx: &egui::Context, picked: Result<Option<Vec<PathBuf>>, String>) {
+        self.importing = false;
+        let paths = match picked {
+            Ok(Some(paths)) => paths,
+            Ok(None) => {
+                self.show_popup(ctx, None, View::Settings);
+                return;
+            }
+            Err(e) => {
+                tracing::warn!("file picker failed: {e}");
+                self.show_popup(ctx, None, View::Settings);
+                self.finish_import_error(e);
+                return;
+            }
+        };
+        let mut read = Vec::new();
+        let mut failed = 0usize;
+        for path in &paths {
+            let note = if crate::markdown::is_markdown_path(path) {
+                crate::markdown::read_markdown_file(path)
+            } else {
+                Err("not a .md, .markdown or .txt file".into())
+            };
+            match note {
+                Ok(note) => read.push(note),
+                Err(e) => {
+                    tracing::warn!("cannot import {}: {e}", path.display());
+                    failed += 1;
+                }
+            }
+        }
+        let ids = self.notes.import(read);
+        tracing::info!("imported {} notes, {failed} files skipped", ids.len());
+        self.show_popup(ctx, None, View::List);
+        self.ui.set_tab(Tab::Notes);
+        if let Some(&first) = ids.first() {
+            self.ui.select_after_refresh(first);
+        }
+        self.ui.set_status(if failed == 0 {
+            tf("Imported {0} notes", &[&ids.len()])
+        } else {
+            tf(
+                "Imported {0} notes. {1} files could not be read.",
+                &[&ids.len(), &failed],
+            )
+        });
+    }
+
+    fn finish_import_error(&mut self, e: String) {
+        self.ui.settings_panel.notes_status =
+            Some(Err(tf("Could not open the file picker: {0}", &[&e])));
     }
 
     fn save_note(&mut self, id: Option<Uuid>, title: &str, text: &str) {
@@ -1186,6 +1306,8 @@ impl CopyThatApp {
                     .set_status(tf("Removed {0} unpinned entries", &[&n]));
             }
             SettingsAction::OpenDataFolder => self.open_folder(self.data_dir.clone()),
+            SettingsAction::ExportNotes => self.export_notes(),
+            SettingsAction::ImportNotes => self.start_import(ctx),
             SettingsAction::OpenFolder(dir) => self.open_folder(dir),
             SettingsAction::SetPrimaryColor(c) => {
                 self.store.settings.primary_color = c.map(crate::theme::format_hex);

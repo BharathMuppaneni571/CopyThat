@@ -108,3 +108,7 @@ Source: `src/popup_ui.rs` (`archive_bar`), `src/theme.rs` (`icon_archive`). A 32
 ## PasteAsMenu
 
 Source: `src/popup_ui.rs` (`paste_menu_ui`). A 200px menu in the same frame as the reminder menu (`surface`, `border-strong`, `radius-panel`, shadow, 8px padding, the same fade and 6px drop). It opens at the pointer after a right click, or under the selected row at its right edge after Shift+Enter. A 13.5px semibold title ("Paste as", or "Copy as" when auto-paste is off), then one full-width secondary button per choice, 28px high; each button's tooltip shows the start of the result.
+
+## NotesTransferSection
+
+Source: `src/settings.rs` (Storage page, "Notes" section). Between History and Data Location, after a hairline: the section title, then "Export notes as Markdown" and "Import notes" as secondary buttons on one line, a muted line saying what each does, and the last result under it (`accent-text` for done, `err` for a problem). While the file picker is open the popup is hidden; it comes back on the Notes tab with "Imported n notes" in the status line, or on this page when the picker is cancelled.

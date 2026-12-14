@@ -194,6 +194,44 @@ pub fn shell_open(target: &str) -> Result<(), String> {
     }
 }
 
+/// Ask for text files to import with the standard Open dialog, shown by
+/// PowerShell (Windows Forms) so no extra crate is needed. Blocks until the
+/// dialog closes. `Ok(None)` = cancelled. The title goes in through an
+/// environment variable, never into the script text.
+pub fn pick_text_files(title: &str) -> Result<Option<Vec<std::path::PathBuf>>, String> {
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const SCRIPT: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+        Add-Type -AssemblyName System.Windows.Forms; \
+        $owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true}; \
+        $d = New-Object System.Windows.Forms.OpenFileDialog; \
+        $d.Title = $env:COPYTHAT_PICK_TITLE; \
+        $d.Filter = 'Markdown and text (*.md;*.markdown;*.txt)|*.md;*.markdown;*.txt'; \
+        $d.Multiselect = $true; \
+        if ($d.ShowDialog($owner) -eq 'OK') { $d.FileNames -join \"`n\" }";
+    // Let the dialog come to the front: the user just clicked our button.
+    // SAFETY: no pointers; failure only leaves the dialog behind.
+    let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    let out = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", SCRIPT])
+        .env("COPYTHAT_PICK_TITLE", title)
+        .stdin(std::process::Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("could not start PowerShell: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let paths: Vec<std::path::PathBuf> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(std::path::PathBuf::from)
+        .collect();
+    Ok((!paths.is_empty()).then_some(paths))
+}
+
 /// The popup is transparent and draws its own rounded shape and border (the
 /// corner style is a setting, and Windows 11 can only round by 8 or 4 px).
 /// So turn off Windows 11's own corner clipping, border and drop shadow:

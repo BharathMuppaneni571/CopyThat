@@ -54,6 +54,16 @@ Added
   lowercase; a note can also be pasted as plain text, without its
   formatting. Hover a choice to see the result. The stored item is not
   changed. With auto-paste off the menu reads "Copy as".
+- Markdown export and import (Settings → Storage → Notes). Export writes
+  every note, archived ones too, as a .md file in a new "CopyThat notes"
+  folder in Documents and opens it: dates, pin, color and labels go in a
+  short front matter block, then the title and the body. Formatting
+  (headings, bold, lists, checklists, quotes, code, tables, links) becomes
+  Markdown and images are copied into an images folder. Reminders are not
+  exported. Import opens the system file picker and adds the chosen .md,
+  .markdown and .txt files as new notes at the top of the Notes tab,
+  reading the same front matter when it is there; a file's first "# "
+  heading or its name becomes the title. Files over 5 MB are skipped.
 
 ## v0.0.7 — Reminder dates, snooze and restart after update
 

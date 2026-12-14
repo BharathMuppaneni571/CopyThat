@@ -103,6 +103,40 @@ fn osascript(script: &[&str], args: &[&str]) -> bool {
     cmd.args(args).status().is_ok_and(|s| s.success())
 }
 
+/// Ask for text files to import with the system's Open panel. Blocks
+/// until it closes. `Ok(None)` = cancelled. The prompt goes in as `argv`.
+pub fn pick_text_files(title: &str) -> Result<Option<Vec<std::path::PathBuf>>, String> {
+    let mut cmd = Command::new("osascript");
+    for line in [
+        "on run argv",
+        "set picked to choose file with prompt (item 1 of argv) of type {\"public.plain-text\", \"net.daringfireball.markdown\"} with multiple selections allowed",
+        "set out to \"\"",
+        "repeat with f in picked",
+        "set out to out & POSIX path of f & linefeed",
+        "end repeat",
+        "return out",
+        "end run",
+    ] {
+        cmd.args(["-e", line]);
+    }
+    cmd.arg(title).stdin(std::process::Stdio::null());
+    let out = cmd.output().map_err(|e| format!("osascript failed: {e}"))?;
+    if !out.status.success() {
+        // Cancel ends the script with error -128.
+        if String::from_utf8_lossy(&out.stderr).contains("-128") {
+            return Ok(None);
+        }
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(Some(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(std::path::PathBuf::from)
+            .collect(),
+    ))
+}
+
 pub fn tray_notify(_tray_window: isize, title: &str, text: &str) -> bool {
     osascript(
         &[

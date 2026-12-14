@@ -309,5 +309,15 @@
   "UPPERCASE": "大写",
   "lowercase": "小写",
   "Nothing to paste": "没有可粘贴的内容",
-  "Shift+Enter paste as": "Shift+Enter 粘贴为"
+  "Shift+Enter paste as": "Shift+Enter 粘贴为",
+  "Export notes as Markdown": "将笔记导出为 Markdown",
+  "Import notes": "导入笔记",
+  "Export saves each note as a .md file in a new folder in Documents. Import adds .md and .txt files as new notes.": "导出会把每条笔记另存为 .md 文件，放在“文档”中的新文件夹里。导入会把 .md 和 .txt 文件添加为新笔记。",
+  "There are no notes to export.": "没有可导出的笔记。",
+  "Could not find your Documents folder.": "找不到“文档”文件夹。",
+  "Exported {0} notes to {1}": "已将 {0} 条笔记导出到 {1}",
+  "Could not export notes: {0}": "无法导出笔记：{0}",
+  "Imported {0} notes": "已导入 {0} 条笔记",
+  "Imported {0} notes. {1} files could not be read.": "已导入 {0} 条笔记。有 {1} 个文件无法读取。",
+  "Could not open the file picker: {0}": "无法打开文件选择器：{0}"
 }

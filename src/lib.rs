@@ -13,6 +13,7 @@ pub mod hotkey;
 pub mod i18n;
 pub mod icon;
 pub mod images;
+pub mod markdown;
 pub mod notes;
 pub mod ocr;
 pub mod paste;

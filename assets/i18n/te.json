@@ -309,5 +309,15 @@
   "UPPERCASE": "పెద్ద అక్షరాలు (UPPERCASE)",
   "lowercase": "చిన్న అక్షరాలు (lowercase)",
   "Nothing to paste": "అతికించడానికి ఏమీ లేదు",
-  "Shift+Enter paste as": "Shift+Enter ఇలా అతికించు"
+  "Shift+Enter paste as": "Shift+Enter ఇలా అతికించు",
+  "Export notes as Markdown": "గమనికలను Markdown గా ఎగుమతి చేయి",
+  "Import notes": "గమనికలను దిగుమతి చేయి",
+  "Export saves each note as a .md file in a new folder in Documents. Import adds .md and .txt files as new notes.": "ఎగుమతి ప్రతి గమనికను Documents లోని కొత్త ఫోల్డర్‌లో .md ఫైల్‌గా సేవ్ చేస్తుంది. దిగుమతి .md, .txt ఫైల్‌లను కొత్త గమనికలుగా జోడిస్తుంది.",
+  "There are no notes to export.": "ఎగుమతి చేయడానికి గమనికలు లేవు.",
+  "Could not find your Documents folder.": "మీ Documents ఫోల్డర్ కనబడలేదు.",
+  "Exported {0} notes to {1}": "{0} గమనికలు {1} కు ఎగుమతి అయ్యాయి",
+  "Could not export notes: {0}": "గమనికలను ఎగుమతి చేయలేకపోయాము: {0}",
+  "Imported {0} notes": "{0} గమనికలు దిగుమతి అయ్యాయి",
+  "Imported {0} notes. {1} files could not be read.": "{0} గమనికలు దిగుమతి అయ్యాయి. {1} ఫైల్‌లను చదవలేకపోయాము.",
+  "Could not open the file picker: {0}": "ఫైల్ ఎంపికను తెరవలేకపోయాము: {0}"
 }

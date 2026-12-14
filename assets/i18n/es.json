@@ -309,5 +309,15 @@
   "UPPERCASE": "MAYÚSCULAS",
   "lowercase": "minúsculas",
   "Nothing to paste": "No hay nada que pegar",
-  "Shift+Enter paste as": "Mayús+Intro pegar como"
+  "Shift+Enter paste as": "Mayús+Intro pegar como",
+  "Export notes as Markdown": "Exportar notas como Markdown",
+  "Import notes": "Importar notas",
+  "Export saves each note as a .md file in a new folder in Documents. Import adds .md and .txt files as new notes.": "Exportar guarda cada nota como archivo .md en una carpeta nueva dentro de Documentos. Importar añade archivos .md y .txt como notas nuevas.",
+  "There are no notes to export.": "No hay notas para exportar.",
+  "Could not find your Documents folder.": "No se encontró la carpeta Documentos.",
+  "Exported {0} notes to {1}": "Se exportaron {0} notas a {1}",
+  "Could not export notes: {0}": "No se pudieron exportar las notas: {0}",
+  "Imported {0} notes": "Se importaron {0} notas",
+  "Imported {0} notes. {1} files could not be read.": "Se importaron {0} notas. No se pudieron leer {1} archivos.",
+  "Could not open the file picker: {0}": "No se pudo abrir el selector de archivos: {0}"
 }

@@ -309,5 +309,15 @@
   "UPPERCASE": "મોટા અક્ષરો (UPPERCASE)",
   "lowercase": "નાના અક્ષરો (lowercase)",
   "Nothing to paste": "પેસ્ટ કરવા માટે કંઈ નથી",
-  "Shift+Enter paste as": "Shift+Enter આ રીતે પેસ્ટ"
+  "Shift+Enter paste as": "Shift+Enter આ રીતે પેસ્ટ",
+  "Export notes as Markdown": "નોંધો Markdown તરીકે નિકાસ કરો",
+  "Import notes": "નોંધો આયાત કરો",
+  "Export saves each note as a .md file in a new folder in Documents. Import adds .md and .txt files as new notes.": "નિકાસ દરેક નોંધને Documents માં નવા ફોલ્ડરમાં .md ફાઇલ તરીકે સાચવે છે. આયાત .md અને .txt ફાઇલોને નવી નોંધો તરીકે ઉમેરે છે.",
+  "There are no notes to export.": "નિકાસ કરવા માટે કોઈ નોંધ નથી.",
+  "Could not find your Documents folder.": "તમારું Documents ફોલ્ડર મળ્યું નહીં.",
+  "Exported {0} notes to {1}": "{0} નોંધો {1} માં નિકાસ કરી",
+  "Could not export notes: {0}": "નોંધો નિકાસ થઈ શકી નહીં: {0}",
+  "Imported {0} notes": "{0} નોંધો આયાત કરી",
+  "Imported {0} notes. {1} files could not be read.": "{0} નોંધો આયાત કરી. {1} ફાઇલો વાંચી શકાઈ નહીં.",
+  "Could not open the file picker: {0}": "ફાઇલ પસંદગી ખોલી શકાઈ નહીં: {0}"
 }

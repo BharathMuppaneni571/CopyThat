@@ -309,5 +309,15 @@
   "UPPERCASE": "വലിയക്ഷരം (UPPERCASE)",
   "lowercase": "ചെറിയക്ഷരം (lowercase)",
   "Nothing to paste": "ഒട്ടിക്കാൻ ഒന്നുമില്ല",
-  "Shift+Enter paste as": "Shift+Enter ഇങ്ങനെ ഒട്ടിക്കുക"
+  "Shift+Enter paste as": "Shift+Enter ഇങ്ങനെ ഒട്ടിക്കുക",
+  "Export notes as Markdown": "കുറിപ്പുകൾ Markdown ആയി എക്സ്പോർട്ട് ചെയ്യുക",
+  "Import notes": "കുറിപ്പുകൾ ഇംപോർട്ട് ചെയ്യുക",
+  "Export saves each note as a .md file in a new folder in Documents. Import adds .md and .txt files as new notes.": "എക്സ്പോർട്ട് ഓരോ കുറിപ്പും Documents-ലെ പുതിയ ഫോൾഡറിൽ .md ഫയലായി സേവ് ചെയ്യുന്നു. ഇംപോർട്ട് .md, .txt ഫയലുകൾ പുതിയ കുറിപ്പുകളായി ചേർക്കുന്നു.",
+  "There are no notes to export.": "എക്സ്പോർട്ട് ചെയ്യാൻ കുറിപ്പുകളൊന്നുമില്ല.",
+  "Could not find your Documents folder.": "നിങ്ങളുടെ Documents ഫോൾഡർ കണ്ടെത്താനായില്ല.",
+  "Exported {0} notes to {1}": "{0} കുറിപ്പുകൾ {1}-ലേക്ക് എക്സ്പോർട്ട് ചെയ്തു",
+  "Could not export notes: {0}": "കുറിപ്പുകൾ എക്സ്പോർട്ട് ചെയ്യാനായില്ല: {0}",
+  "Imported {0} notes": "{0} കുറിപ്പുകൾ ഇംപോർട്ട് ചെയ്തു",
+  "Imported {0} notes. {1} files could not be read.": "{0} കുറിപ്പുകൾ ഇംപോർട്ട് ചെയ്തു. {1} ഫയലുകൾ വായിക്കാനായില്ല.",
+  "Could not open the file picker: {0}": "ഫയൽ തിരഞ്ഞെടുക്കൽ തുറക്കാനായില്ല: {0}"
 }

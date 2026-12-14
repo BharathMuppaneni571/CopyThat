@@ -309,5 +309,15 @@
   "UPPERCASE": "大文字",
   "lowercase": "小文字",
   "Nothing to paste": "貼り付ける内容がありません",
-  "Shift+Enter paste as": "Shift+Enter 形式を選んで貼り付け"
+  "Shift+Enter paste as": "Shift+Enter 形式を選んで貼り付け",
+  "Export notes as Markdown": "メモを Markdown で書き出す",
+  "Import notes": "メモを読み込む",
+  "Export saves each note as a .md file in a new folder in Documents. Import adds .md and .txt files as new notes.": "書き出すと、各メモが「書類」内の新しいフォルダーに .md ファイルとして保存されます。読み込むと、.md と .txt ファイルが新しいメモとして追加されます。",
+  "There are no notes to export.": "書き出すメモがありません。",
+  "Could not find your Documents folder.": "「書類」フォルダーが見つかりません。",
+  "Exported {0} notes to {1}": "{0} 件のメモを {1} に書き出しました",
+  "Could not export notes: {0}": "メモを書き出せませんでした: {0}",
+  "Imported {0} notes": "{0} 件のメモを読み込みました",
+  "Imported {0} notes. {1} files could not be read.": "{0} 件のメモを読み込みました。{1} 件のファイルは読み取れませんでした。",
+  "Could not open the file picker: {0}": "ファイル選択を開けませんでした: {0}"
 }

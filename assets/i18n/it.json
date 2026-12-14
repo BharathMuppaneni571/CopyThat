@@ -309,5 +309,15 @@
   "UPPERCASE": "MAIUSCOLO",
   "lowercase": "minuscolo",
   "Nothing to paste": "Niente da incollare",
-  "Shift+Enter paste as": "Maiusc+Invio incolla come"
+  "Shift+Enter paste as": "Maiusc+Invio incolla come",
+  "Export notes as Markdown": "Esporta note in Markdown",
+  "Import notes": "Importa note",
+  "Export saves each note as a .md file in a new folder in Documents. Import adds .md and .txt files as new notes.": "L’esportazione salva ogni nota come file .md in una nuova cartella in Documenti. L’importazione aggiunge file .md e .txt come nuove note.",
+  "There are no notes to export.": "Non ci sono note da esportare.",
+  "Could not find your Documents folder.": "Impossibile trovare la cartella Documenti.",
+  "Exported {0} notes to {1}": "{0} note esportate in {1}",
+  "Could not export notes: {0}": "Impossibile esportare le note: {0}",
+  "Imported {0} notes": "{0} note importate",
+  "Imported {0} notes. {1} files could not be read.": "{0} note importate. Impossibile leggere {1} file.",
+  "Could not open the file picker: {0}": "Impossibile aprire la selezione file: {0}"
 }
