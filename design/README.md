@@ -109,6 +109,13 @@ Token names in `tokens.json` match the `Palette` fields, with `-` for `_`
 - The About tagline is exactly "A product of BreysonLabs" (a test checks
   it).
 
+**Motion**
+- Short and quiet: `theme::MOTION_SECS` (0.16 s), eased out, with
+  `theme::ease_since` for anything that appears. Fade in and move at most
+  6px; never bounce or slide whole screens.
+- Used for: the popup opening, a new view or tab, the tab bar's ink block,
+  and menus such as the reminder menu. Native dialogs stay as they are.
+
 **Icons**
 - Painted in code in `theme.rs`, 16px, 1.3–1.7px strokes. No icon font, no
   emoji in the UI.

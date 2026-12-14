@@ -55,7 +55,7 @@ Source: `src/theme.rs` (`toggle`, `toggle_row`). 40×22px pill track, 16px white
 
 A segmented control (`radius-control` corners) for picking one of a few options; the selected segment is an `ink` block (nested 3px tighter) with `on-ink` semibold text.
 
-Source: `src/theme.rs` (`segmented`). Full width, 34px tall, `card` track with a 3px inset, `card-hover` on a hovered segment.
+Source: `src/theme.rs` (`segmented`). Full width, 34px tall, `card` track with a 3px inset, `card-hover` on a hovered segment. The ink block slides to a newly picked segment over `MOTION_SECS`.
 
 - Used for Capture Mode: Always / Hotkey / Paused, and the popup's History / Pinned / Notes tabs.
 - The consumer supplies the labels and the selected index; keep to 2–4 short labels.

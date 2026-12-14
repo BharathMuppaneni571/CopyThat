@@ -16,6 +16,11 @@ Changed
   shown as key caps (Enter Copy, Ctrl+P Pin, Esc Close); hover the footer
   for every shortcut. On macOS the keys read ⌘ instead of Ctrl, which is
   the key the app listens for there.
+- Motion: the popup fades in when it opens, a new screen or tab fades in
+  and rises into place, the tab bar's dark block slides to the picked tab,
+  and the reminder menu fades in and drops into place under the bell.
+- The row's preview and button labels no longer show on top of an open
+  reminder menu.
 
 ## v0.0.7 — Reminder dates, snooze and restart after update
 

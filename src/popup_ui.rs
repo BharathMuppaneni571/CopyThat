@@ -129,6 +129,8 @@ struct ReminderMenu {
     minute: u64,
     /// The first day of the month the calendar shows.
     month: chrono::NaiveDate,
+    /// When the menu (or its current page) appeared, for its fade and slide.
+    shown_at: Option<f64>,
 }
 
 impl ReminderMenu {
@@ -151,6 +153,7 @@ impl ReminderMenu {
             hour: at.hour().into(),
             minute: at.minute().into(),
             month: first_of_month(date),
+            shown_at: None,
         }
     }
 
@@ -464,6 +467,11 @@ pub struct PopupUi {
     thumbs: HashMap<String, Option<egui::TextureHandle>>,
     // CopyThat logo for the header, with the mode it was loaded for.
     logo: Option<(bool, egui::TextureHandle)>,
+    // Motion: when the popup opened, and when the current screen (view and
+    // tab) appeared. None replays the motion on the next frame.
+    opened_at: Option<f64>,
+    view_shown: Option<(View, f64)>,
+    screen_shown: Option<((View, Tab), f64)>,
 }
 
 impl PopupUi {
@@ -494,12 +502,16 @@ impl PopupUi {
             preview_rect: None,
             thumbs: HashMap::new(),
             logo: None,
+            opened_at: None,
+            view_shown: None,
+            screen_shown: None,
         }
     }
 
     /// Reset transient state when the popup opens.
     pub fn on_open(&mut self, view: View) {
         self.view = view;
+        self.opened_at = None;
         self.query.clear();
         self.selected = 0;
         self.pending_delete = None;
@@ -674,12 +686,27 @@ impl PopupUi {
         self.refresh_cache(data.store, data.notes);
         self.handle_keys(&ctx, data, &mut actions);
 
+        // Motion: the popup fades in when it opens; a new view fades in
+        // below the header, and a new tab's list fades in and rises 6 px
+        // into place while the tab bar's ink block slides over.
+        let now = ctx.input(|i| i.time);
+        let opened = *self.opened_at.get_or_insert(now);
+        let view_at = since_changed(&mut self.view_shown, self.view, now);
+        let screen_at = since_changed(&mut self.screen_shown, (self.view, self.tab), now);
+        ui.multiply_opacity(theme::ease_since(&ctx, opened, theme::MOTION_SECS));
+        let e_view = theme::ease_since(&ctx, view_at, theme::MOTION_SECS);
+        let e_screen = theme::ease_since(&ctx, screen_at, theme::MOTION_SECS);
+
         self.header(ui, &mut actions);
+        ui.multiply_opacity(e_view);
         ui.add_space(4.0);
         if self.view == View::List {
             self.tab_bar(ui);
             ui.add_space(4.0);
         }
+        // Already faded by `e_view` when the whole view is new.
+        ui.multiply_opacity(if e_view < 1.0 { 1.0 } else { e_screen });
+        ui.add_space(6.0 * (1.0 - e_screen));
         self.status_lines(ui, data, &mut actions);
         match self.view {
             View::List => self.list(ui, data, &mut actions),
@@ -728,11 +755,19 @@ impl PopupUi {
             ReminderPage::Picker => 252.0,
         };
         let mut chosen: Option<Option<chrono::DateTime<Utc>>> = None;
+        // Fades in and drops into place from just under the bell.
+        let since = *menu.shown_at.get_or_insert_with(|| ctx.input(|i| i.time));
+        let e = theme::ease_since(ctx, since, theme::MOTION_SECS);
         let area = egui::Area::new(egui::Id::unique("copythat-reminder-menu"))
             .order(egui::Order::Foreground)
-            .fixed_pos(pos2(menu.anchor.right() - w, menu.anchor.bottom() + 4.0))
+            .fixed_pos(pos2(
+                menu.anchor.right() - w,
+                menu.anchor.bottom() + 4.0 - 6.0 * (1.0 - e),
+            ))
             .constrain(true)
+            .fade_in(false)
             .show(ctx, |ui| {
+                ui.multiply_opacity(e);
                 egui::Frame::new()
                     .fill(c.surface)
                     .stroke(Stroke::new(1.0, c.border_strong))
@@ -772,6 +807,7 @@ impl PopupUi {
                                 }
                                 if item(ui, t("Pick a date and time")) {
                                     menu.page = ReminderPage::Picker;
+                                    menu.shown_at = None;
                                 }
                                 ui.add_space(4.0);
                                 ui.label(
@@ -820,6 +856,7 @@ impl PopupUi {
                                     chevron(ui.painter(), rect.center(), -1, c.text);
                                     if resp.clicked() {
                                         menu.page = ReminderPage::Presets;
+                                        menu.shown_at = None;
                                     }
                                     ui.label(
                                         egui::RichText::new(t("Date and time"))
@@ -1829,6 +1866,8 @@ impl PopupUi {
             out.push(UiAction::Choose(id));
         }
         out.extend(row_actions);
+        // No row preview over an open reminder menu.
+        let hovered_row = hovered_row.filter(|_| self.reminder_menu.is_none());
         self.hover_preview(ui, data, hovered_row, list_rect);
     }
 
@@ -1938,7 +1977,11 @@ impl PopupUi {
                     CornerRadius::ZERO,
                     bg,
                 );
-                let pointer = ui.input(|i| i.pointer.hover_pos());
+                // While the reminder menu is open its row buttons show no
+                // hover or tooltip, so nothing is drawn over the menu.
+                let pointer = ui
+                    .input(|i| i.pointer.hover_pos())
+                    .filter(|_| self.reminder_menu.is_none());
                 let pin_tip = if note.pinned { t("Unpin") } else { t("Pin") };
                 let items: [(theme::IconPainter, &str, Option<UiAction>); 4] = [
                     (
@@ -2142,6 +2185,18 @@ impl PopupUi {
             self.logo = Some((dark, tex));
         }
         self.logo.as_ref().map(|(_, t)| t.clone())
+    }
+}
+
+/// When `key` was first seen, restarting the clock at `now` when it
+/// differs from the last one (a new view or tab).
+fn since_changed<K: PartialEq + Copy>(last: &mut Option<(K, f64)>, key: K, now: f64) -> f64 {
+    match *last {
+        Some((k, at)) if k == key => at,
+        _ => {
+            *last = Some((key, now));
+            now
+        }
     }
 }
 

@@ -661,9 +661,24 @@ pub fn toggle_row(ui: &mut Ui, label: &str, hint: Option<&str>, on: &mut bool) -
     changed
 }
 
+/// How long the popup's fades and slides take, in seconds.
+pub const MOTION_SECS: f32 = 0.16;
+
+/// Motion progress from 0 to 1 over `secs` since `since` (egui input
+/// time), eased out so it starts fast and settles. Keeps repainting until
+/// it reaches 1.
+pub fn ease_since(ctx: &egui::Context, since: f64, secs: f32) -> f32 {
+    let now = ctx.input(|i| i.time);
+    let t = ((now - since) as f32 / secs).clamp(0.0, 1.0);
+    if t < 1.0 {
+        ctx.request_repaint();
+    }
+    1.0 - (1.0 - t).powi(3)
+}
+
 /// Equal-width segmented control: the selected segment is an ink block
-/// with on-ink text, the rest sit on the card grey. Returns the newly
-/// clicked index, if any.
+/// with on-ink text that slides to a newly picked segment, the rest sit on
+/// the card grey. Returns the newly clicked index, if any.
 /// `id_salt` must be unique among segmented controls on the same screen.
 pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -> Option<usize> {
     let c = p();
@@ -676,25 +691,42 @@ pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -
     let mut clicked = None;
     let painter = ui.painter().clone();
     painter.rect_filled(rect, CornerRadius::same(control_radius()), c.card);
-    for (i, label) in labels.iter().enumerate() {
-        let r = Rect::from_min_size(
-            pos2(inner.left() + seg_w * i as f32, inner.top()),
+    let seg_rect = |x: f32| {
+        Rect::from_min_size(
+            pos2(inner.left() + seg_w * x, inner.top()),
             vec2(seg_w, inner.height()),
-        );
+        )
+    };
+    // The ink block's position in segments, sliding to `selected`.
+    let at = ui
+        .ctx()
+        .animate_value_with_time(base.with("ink"), selected as f32, MOTION_SECS);
+    let radius = CornerRadius::same(nested(control_radius(), 3));
+    let mut hover_fill = None;
+    let mut texts = Vec::with_capacity(labels.len());
+    for (i, label) in labels.iter().enumerate() {
+        let r = seg_rect(i as f32);
         let resp = ui
             .interact(r, base.with(i), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        let (fill, color, font) = if i == selected {
-            (Some(c.ink), c.on_ink, semibold(14.0))
-        } else if resp.hovered() {
-            (Some(c.card_hover), c.text, regular(14.0))
+        // A label reads as selected while the ink block covers its middle.
+        let under_ink = (at - i as f32).abs() < 0.5;
+        let (color, font) = if under_ink {
+            (c.on_ink, semibold(14.0))
         } else {
-            (None, c.text, regular(14.0))
+            (c.text, regular(14.0))
         };
-        if let Some(fill) = fill {
-            painter.rect_filled(r, CornerRadius::same(nested(control_radius(), 3)), fill);
+        if resp.hovered() && i != selected {
+            hover_fill = Some(r);
         }
-        painter.text(r.center(), egui::Align2::CENTER_CENTER, *label, font, color);
+        texts.push((r, *label, font, color, resp));
+    }
+    if let Some(r) = hover_fill {
+        painter.rect_filled(r, radius, c.card_hover);
+    }
+    painter.rect_filled(seg_rect(at), radius, c.ink);
+    for (i, (r, label, font, color, resp)) in texts.into_iter().enumerate() {
+        painter.text(r.center(), egui::Align2::CENTER_CENTER, label, font, color);
         if resp.has_focus() {
             focus_ring(ui, r, nested(control_radius(), 3));
         }
