@@ -21,6 +21,8 @@ Changed
   and the reminder menu fades in and drops into place under the bell.
 - The row's preview and button labels no longer show on top of an open
   reminder menu.
+- The reminder timer uses the app's stepper, like Settings and the date
+  picker, with up and down arrows that move it by 5 minutes.
 
 ## v0.0.7 — Reminder dates, snooze and restart after update
 

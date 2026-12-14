@@ -815,14 +815,28 @@ impl PopupUi {
                                         .font(theme::regular(12.0))
                                         .color(c.text_muted),
                                 );
-                                ui.horizontal(|ui| {
-                                    ui.add(
-                                        egui::DragValue::new(&mut menu.minutes)
-                                            .range(1..=1440)
-                                            .speed(1),
+                                ui.horizontal_top(|ui| {
+                                    // The app's stepper, as in Settings and
+                                    // the date picker.
+                                    let mut minutes = u64::from(menu.minutes);
+                                    ui.allocate_ui_with_layout(
+                                        vec2(88.0, 30.0),
+                                        egui::Layout::top_down(egui::Align::Min),
+                                        |ui| {
+                                            theme::spinner(
+                                                ui,
+                                                "reminder-timer",
+                                                &mut minutes,
+                                                1..=1440,
+                                                5,
+                                                "",
+                                            )
+                                        },
                                     );
+                                    menu.minutes = u32::try_from(minutes).unwrap_or(1440);
+                                    let h = ui.min_rect().height().max(28.0);
                                     let start = theme::primary_button(t("Start"))
-                                        .min_size(vec2(ui.available_width(), 28.0));
+                                        .min_size(vec2(ui.available_width(), h));
                                     if ui.add(start).clicked() {
                                         chosen = Some(Some(
                                             now + chrono::Duration::minutes(i64::from(
