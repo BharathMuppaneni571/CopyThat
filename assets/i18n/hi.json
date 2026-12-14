@@ -265,5 +265,10 @@
   "Sa": "श",
   "Su": "र",
   "Open": "खोलें",
-  "Save": "सहेजें"
+  "Save": "सहेजें",
+  "Welcome to CopyThat": "CopyThat में आपका स्वागत है",
+  "Copy text or a screenshot and it shows up here.": "टेक्स्ट या स्क्रीनशॉट कॉपी करें, वह यहाँ दिखेगा।",
+  "Pin what you use often to keep it in Pinned.": "जो अक्सर इस्तेमाल करते हैं उसे पिन करें, वह पिन किए गए में रहेगा।",
+  "Write notes and set reminders in Notes.": "नोट्स में नोट लिखें और रिमाइंडर सेट करें।",
+  "Search everything from the box above.": "ऊपर के बॉक्स से सब कुछ खोजें।"
 }

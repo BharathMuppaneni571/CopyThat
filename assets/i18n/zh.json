@@ -265,5 +265,10 @@
   "Sa": "六",
   "Su": "日",
   "Open": "打开",
-  "Save": "保存"
+  "Save": "保存",
+  "Welcome to CopyThat": "欢迎使用 CopyThat",
+  "Copy text or a screenshot and it shows up here.": "复制文本或截图，它就会显示在这里。",
+  "Pin what you use often to keep it in Pinned.": "常用的内容可以固定，保留在“已固定”中。",
+  "Write notes and set reminders in Notes.": "在“笔记”中写笔记并设置提醒。",
+  "Search everything from the box above.": "在上方的搜索框中搜索全部内容。"
 }

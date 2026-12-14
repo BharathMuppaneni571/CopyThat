@@ -88,3 +88,7 @@ Source: `src/editor.rs` (window, protocol, saving) and `assets/editor/` (page). 
 - Page: a 820px column, title in 28px semibold, body in 15px/1.6. Quotes have a 3px `accent` bar, code uses `card` with a `border`, tables use `border-strong` lines with a `card` header row, checklist boxes fill with `accent` when done.
 - Table bar: appears under the toolbar while the caret is in a table, with outlined text buttons; "Delete table" in `err`.
 - Status line: word count and "Saved" in 12px `text-muted`; the link address and "Ctrl+click to open" show at its left while the caret is in a link.
+
+## EmptyState
+
+Source: `src/popup_ui.rs` (`list`, `empty_icon`, `welcome_card`). An empty list shows a 20px muted icon in a 44px `card` circle, a 15px semibold title and a muted hint. With nothing copied and no notes yet, History shows the welcome card instead: a `card` panel (`radius-panel`, 18px padding) with an 18px semibold title, the popup hotkey and four tips, each with a 15px icon in a 28px `surface` circle.

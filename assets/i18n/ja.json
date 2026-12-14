@@ -265,5 +265,10 @@
   "Sa": "土",
   "Su": "日",
   "Open": "開く",
-  "Save": "保存"
+  "Save": "保存",
+  "Welcome to CopyThat": "CopyThat へようこそ",
+  "Copy text or a screenshot and it shows up here.": "テキストやスクリーンショットをコピーすると、ここに表示されます。",
+  "Pin what you use often to keep it in Pinned.": "よく使うものはピン留めすると「ピン留め」に残ります。",
+  "Write notes and set reminders in Notes.": "「メモ」でメモを書いてリマインダーを設定できます。",
+  "Search everything from the box above.": "上のボックスからすべてを検索できます。"
 }

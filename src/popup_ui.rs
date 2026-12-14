@@ -1587,28 +1587,51 @@ impl PopupUi {
         let mut hovered_row: Option<(Uuid, egui::Rect)> = None;
         if self.cache.is_empty() {
             self.close_preview();
-            let (title, hint) = match self.tab {
-                _ if self.searching() => (t("No matches"), Some(t("Try a different search."))),
-                Tab::Notes => (t("No notes yet"), Some(t("Click + to write a note."))),
+            // Nothing copied and no notes yet: a short welcome instead.
+            if !self.searching()
+                && self.tab == Tab::History
+                && self.tab_counts.iter().all(|&n| n == 0)
+            {
+                ui.allocate_ui(vec2(ui.available_width(), list_h), |ui| {
+                    welcome_card(ui, &data.popup_hotkey);
+                });
+                return;
+            }
+            let (icon, title, hint): (theme::IconPainter, _, _) = match self.tab {
+                _ if self.searching() => (
+                    theme::icon_search,
+                    t("No matches"),
+                    Some(t("Try a different search.")),
+                ),
+                Tab::Notes => (
+                    theme::icon_note,
+                    t("No notes yet"),
+                    Some(t("Click + to write a note.")),
+                ),
                 Tab::History => (
+                    theme::icon_copy,
                     t("No history yet"),
                     Some(t("Copy some text, or click + to add an entry.")),
                 ),
                 Tab::Pinned => (
+                    theme::icon_pin,
                     t("No pinned items"),
                     Some(t("Pin an entry with Ctrl+P to keep it here.")),
                 ),
             };
             ui.allocate_ui(vec2(ui.available_width(), list_h), |ui| {
-                ui.add_space(40.0);
+                ui.add_space(36.0);
                 ui.vertical_centered(|ui| {
+                    empty_icon(ui, icon);
+                    ui.add_space(10.0);
                     ui.label(
                         RichText::new(title)
                             .font(theme::semibold(15.0))
                             .color(theme::p().text),
                     );
                     if let Some(hint) = hint {
-                        theme::muted(ui, hint);
+                        // "Ctrl+P" reads "⌘P" on macOS, like the footer.
+                        theme::muted(ui, hint.replace("Ctrl+", &command_key("")));
                     }
                 });
             });
@@ -2200,6 +2223,85 @@ impl PopupUi {
         }
         self.logo.as_ref().map(|(_, t)| t.clone())
     }
+}
+
+/// An empty list's icon: drawn muted in a soft 44 px circle.
+fn empty_icon(ui: &mut egui::Ui, icon: theme::IconPainter) {
+    let c = theme::p();
+    let (r, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
+    ui.painter().circle_filled(r.center(), 22.0, c.card);
+    icon(
+        ui,
+        egui::Rect::from_center_size(r.center(), vec2(20.0, 20.0)),
+        c.text_muted,
+    );
+}
+
+/// The first-run card on an empty History tab: how to open the list and
+/// what the app does, until the first item is copied or written.
+fn welcome_card(ui: &mut egui::Ui, popup_hotkey: &str) {
+    let c = theme::p();
+    ui.add_space(20.0);
+    egui::Frame::new()
+        .fill(c.card)
+        .corner_radius(CornerRadius::same(theme::panel_radius()))
+        .inner_margin(egui::Margin::same(18))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new(t("Welcome to CopyThat"))
+                    .font(theme::semibold(18.0))
+                    .color(c.text),
+            );
+            if !popup_hotkey.is_empty() {
+                ui.add_space(2.0);
+                theme::muted(
+                    ui,
+                    &tf(
+                        "Press {0} to open your clipboard history.",
+                        &[&popup_hotkey],
+                    ),
+                );
+            }
+            ui.add_space(12.0);
+            let tips: [(theme::IconPainter, &str); 4] = [
+                (
+                    theme::icon_copy,
+                    t("Copy text or a screenshot and it shows up here."),
+                ),
+                (
+                    theme::icon_pin,
+                    t("Pin what you use often to keep it in Pinned."),
+                ),
+                (
+                    theme::icon_note,
+                    t("Write notes and set reminders in Notes."),
+                ),
+                (
+                    theme::icon_search,
+                    t("Search everything from the box above."),
+                ),
+            ];
+            for (icon, tip) in tips {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+                    ui.painter().circle_filled(r.center(), 14.0, c.surface);
+                    icon(
+                        ui,
+                        egui::Rect::from_center_size(r.center(), vec2(15.0, 15.0)),
+                        c.text,
+                    );
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(tip).font(theme::regular(13.5)).color(c.text),
+                        )
+                        .wrap(),
+                    );
+                });
+                ui.add_space(4.0);
+            }
+        });
 }
 
 /// When `key` was first seen, restarting the clock at `now` when it

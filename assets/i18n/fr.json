@@ -265,5 +265,10 @@
   "Sa": "Sa",
   "Su": "Di",
   "Open": "Ouvrir",
-  "Save": "Enregistrer"
+  "Save": "Enregistrer",
+  "Welcome to CopyThat": "Bienvenue dans CopyThat",
+  "Copy text or a screenshot and it shows up here.": "Copiez du texte ou une capture d'écran : il apparaît ici.",
+  "Pin what you use often to keep it in Pinned.": "Épinglez ce que vous utilisez souvent pour le garder dans « Épinglé ».",
+  "Write notes and set reminders in Notes.": "Écrivez des notes et ajoutez des rappels dans Notes.",
+  "Search everything from the box above.": "Recherchez partout depuis la zone ci-dessus."
 }

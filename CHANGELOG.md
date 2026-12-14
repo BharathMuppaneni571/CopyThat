@@ -24,6 +24,12 @@ Changed
 - The reminder timer uses the app's stepper, like Settings and the date
   picker, with up and down arrows that move it by 5 minutes.
 
+Added
+- A welcome card on the History tab until the first item is copied or
+  written: the popup hotkey and four short tips (copy, pin, notes, search).
+- Empty lists (Pinned, Notes, a search with no results) show an icon above
+  their message.
+
 ## v0.0.7 — Reminder dates, snooze and restart after update
 
 Added
