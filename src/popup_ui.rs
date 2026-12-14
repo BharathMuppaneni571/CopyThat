@@ -36,7 +36,7 @@ const EDITOR_ID: &str = "copythat-editor";
 const NOTE_TITLE_ID: &str = "copythat-note-title";
 const PAD_X: f32 = 12.0;
 const PAD_Y: f32 = 9.0;
-const FOOTER_H: f32 = 22.0;
+const FOOTER_H: f32 = 26.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
@@ -1322,18 +1322,34 @@ impl PopupUi {
     }
 
     fn footer(&self, ui: &mut egui::Ui, data: &PopupData<'_>) {
-        let hint = match self.view {
-            View::List if self.tab == Tab::Notes && !self.searching() => tf(
+        // Two or three of the most used keys as key caps; the full list is
+        // the footer's tooltip.
+        let (keys, all): (Vec<(String, &'static str)>, &'static str) = match self.view {
+            View::List if self.tab == Tab::Notes && !self.searching() => (
+                vec![
+                    ("Enter".into(), "Open"),
+                    (command_key("P"), "Pin"),
+                    ("Esc".into(), "Close"),
+                ],
                 "↑↓ select · Enter open · Ctrl+P pin · Del delete · Esc close · {0} toggles",
-                &[&data.popup_hotkey],
             ),
-            View::List => tf(
+            View::List => (
+                vec![
+                    ("Enter".into(), "Copy"),
+                    (command_key("P"), "Pin"),
+                    ("Esc".into(), "Close"),
+                ],
                 "↑↓ select · Enter copy · Ctrl+P pin · Ctrl+E edit · Del delete · Esc close · {0} toggles",
-                &[&data.popup_hotkey],
             ),
-            View::AddEntry | View::NoteEditor => t("Ctrl+Enter save · Esc back").to_string(),
-            View::Settings => t("Esc back to the list").to_string(),
+            View::AddEntry | View::NoteEditor => (
+                vec![(command_key("Enter"), "Save"), ("Esc".into(), "Back")],
+                "Ctrl+Enter save · Esc back",
+            ),
+            View::Settings => (vec![("Esc".into(), "Back")], "Esc back to the list"),
         };
+        let all = t(all)
+            .replace("Ctrl+", &command_key(""))
+            .replace("{0}", &data.popup_hotkey);
         // The footer strip is also a drag handle for moving the window.
         let rect = egui::Rect::from_min_max(
             pos2(ui.max_rect().left(), ui.max_rect().bottom() - FOOTER_H),
@@ -1345,25 +1361,55 @@ impl PopupUi {
                 egui::Id::unique("copythat-footer-drag"),
                 Sense::drag(),
             )
-            .on_hover_cursor(egui::CursorIcon::Move);
+            .on_hover_cursor(egui::CursorIcon::Move)
+            .on_hover_text(all);
         if drag.drag_started() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
-        // Shrink to fit: some languages make this line much longer.
-        let color = theme::p().text_muted;
-        let mut size = 11.5;
-        let mut galley = ui
-            .painter()
-            .layout_no_wrap(hint.clone(), theme::regular(size), color);
-        let room = rect.width() - 16.0;
-        if galley.size().x > room {
-            size = (size * room / galley.size().x).max(8.5);
-            galley = ui
-                .painter()
-                .layout_no_wrap(hint, theme::regular(size), color);
+        let pal = theme::p();
+        let painter = ui.painter();
+        let parts: Vec<(Arc<Galley>, Arc<Galley>)> = keys
+            .into_iter()
+            .map(|(key, label)| {
+                (
+                    painter.layout_no_wrap(key, theme::semibold(10.5), pal.text),
+                    painter.layout_no_wrap(
+                        t(label).to_string(),
+                        theme::regular(11.5),
+                        pal.text_muted,
+                    ),
+                )
+            })
+            .collect();
+        const CAP_PAD: f32 = 5.0;
+        const CAP_H: f32 = 16.0;
+        const LABEL_GAP: f32 = 5.0;
+        const ITEM_GAP: f32 = 16.0;
+        let total: f32 = parts
+            .iter()
+            .map(|(k, l)| k.size().x + 2.0 * CAP_PAD + LABEL_GAP + l.size().x)
+            .sum::<f32>()
+            + ITEM_GAP * parts.len().saturating_sub(1) as f32;
+        let mut x = rect.center().x - total / 2.0;
+        let cy = rect.center().y;
+        for (key, label) in parts {
+            let cap = egui::Rect::from_min_size(
+                pos2(x, cy - CAP_H / 2.0),
+                egui::vec2(key.size().x + 2.0 * CAP_PAD, CAP_H),
+            );
+            painter.rect(
+                cap,
+                4.0,
+                pal.card,
+                egui::Stroke::new(1.0, pal.border_strong),
+                egui::StrokeKind::Inside,
+            );
+            painter.galley(cap.center() - key.size() / 2.0, key, pal.text);
+            x = cap.right() + LABEL_GAP;
+            let w = label.size().x;
+            painter.galley(pos2(x, cy - label.size().y / 2.0), label, pal.text_muted);
+            x += w + ITEM_GAP;
         }
-        let pos = rect.center() - galley.size() / 2.0;
-        ui.painter().galley(pos, galley, color);
     }
 
     // ------------------------------------------------------------- editor
@@ -2096,6 +2142,16 @@ impl PopupUi {
             self.logo = Some((dark, tex));
         }
         self.logo.as_ref().map(|(_, t)| t.clone())
+    }
+}
+
+/// A shortcut with the command key: "⌘P" on macOS, "Ctrl+P" elsewhere
+/// (egui's `Modifiers::COMMAND`). An empty key gives just the prefix.
+fn command_key(key: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("⌘{key}")
+    } else {
+        format!("Ctrl+{key}")
     }
 }
 

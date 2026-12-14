@@ -12,6 +12,10 @@ Changed
 - One font on every system: macOS and Linux now use Inter, bundled with
   the app, in the popup and the note editor, instead of each system's
   default font. Windows keeps Segoe UI.
+- A cleaner footer: the two or three main keys for the current screen are
+  shown as key caps (Enter Copy, Ctrl+P Pin, Esc Close); hover the footer
+  for every shortcut. On macOS the keys read ⌘ instead of Ctrl, which is
+  the key the app listens for there.
 
 ## v0.0.7 — Reminder dates, snooze and restart after update
 

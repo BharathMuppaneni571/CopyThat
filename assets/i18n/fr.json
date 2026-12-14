@@ -263,5 +263,7 @@
   "Th": "Je",
   "Fr": "Ve",
   "Sa": "Sa",
-  "Su": "Di"
+  "Su": "Di",
+  "Open": "Ouvrir",
+  "Save": "Enregistrer"
 }

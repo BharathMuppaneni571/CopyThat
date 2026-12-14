@@ -263,5 +263,7 @@
   "Th": "Gi",
   "Fr": "Ve",
   "Sa": "Sa",
-  "Su": "Do"
+  "Su": "Do",
+  "Open": "Apri",
+  "Save": "Salva"
 }

@@ -89,7 +89,8 @@ Token names in `tokens.json` match the `Palette` fields, with `-` for `_`
   per view.
 - Header 40px: logo 28px · search box 36px · icon buttons 32px,
   6px apart. List rows: 12px × 9px padding, 26px pin column, hairline
-  below. Footer 22px of key hints.
+  below. Footer 26px: the two or three main keys as key caps (⌘ on macOS,
+  Ctrl elsewhere), with every shortcut in its tooltip.
 - The popup window is 520 × 600, transparent, with a drawn `radius-window`
   corner (Windows 11's own corner and border are turned off).
 

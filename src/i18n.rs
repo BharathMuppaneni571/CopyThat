@@ -468,6 +468,8 @@ pub const KEYS: &[&str] = &[
     "Minute",
     // A month and its year in the calendar heading.
     "{0} {1}",
+    "Open",
+    "Save",
     "January",
     "February",
     "March",
