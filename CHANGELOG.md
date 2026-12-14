@@ -9,6 +9,9 @@ Changed
   and a Back arrow to the presets. It starts at the note's reminder or the
   next whole hour; a time that has passed shows in red and can't be set.
   Month and weekday names are translated.
+- One font on every system: macOS and Linux now use Inter, bundled with
+  the app, in the popup and the note editor, instead of each system's
+  default font. Windows keeps Segoe UI.
 
 ## v0.0.7 — Reminder dates, snooze and restart after update
 

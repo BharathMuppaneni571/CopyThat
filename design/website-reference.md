@@ -48,9 +48,11 @@ apps.
 
 The site's Showcase font stack is
 `-apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", sans-serif`,
-which resolves to **Segoe UI** on Windows, the font CopyThat already uses.
-Headings on the site are bold; CopyThat uses Segoe UI Semibold for titles
-and primary buttons. The site's italic serif accent (Instrument Serif) is a
+which resolves to **Segoe UI** on Windows, the font CopyThat uses there.
+On macOS and Linux CopyThat uses **Inter** (bundled in `assets/fonts/`), the
+site's own fallback, so the app looks the same on every system instead of
+taking each system's default. Headings on the site are bold; CopyThat uses
+Segoe UI Semibold (Inter SemiBold elsewhere) for titles and primary buttons. The site's italic serif accent (Instrument Serif) is a
 marketing flourish and is not used in the app.
 
 ## Buttons on the site → in CopyThat

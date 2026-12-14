@@ -632,7 +632,8 @@ fn window_icon() -> Option<Icon> {
     Icon::from_rgba(img.pixels, img.width, img.height).ok()
 }
 
-/// The `copythat` protocol: the page's three files and note images.
+/// The `copythat` protocol: the page's three files, the UI font and note
+/// images.
 fn serve(data_dir: &Path, req: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let path = req.uri().path();
     let (body, kind): (Cow<'static, [u8]>, &str) = match path {
@@ -642,6 +643,8 @@ fn serve(data_dir: &Path, req: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>
             "text/javascript; charset=utf-8",
         ),
         "/editor.css" => (EDITOR_CSS.as_bytes().into(), "text/css; charset=utf-8"),
+        "/fonts/Inter-Regular.ttf" => (crate::theme::INTER_REGULAR.into(), "font/ttf"),
+        "/fonts/Inter-SemiBold.ttf" => (crate::theme::INTER_SEMIBOLD.into(), "font/ttf"),
         _ => {
             let file = path
                 .strip_prefix('/')

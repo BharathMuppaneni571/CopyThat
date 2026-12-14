@@ -367,37 +367,49 @@ pub fn nested(outer: u8, inset: u8) -> u8 {
 static HAS_SEMIBOLD: AtomicBool = AtomicBool::new(false);
 const SEMIBOLD: &str = "semibold";
 
-/// Segoe UI (the Windows UI font) as the primary font, plus Segoe UI
-/// Semibold for headings. Read from the Windows font folder at startup; if
-/// missing, egui's bundled fonts are used. The system-font fallback of
-/// eframe still covers symbols and other scripts.
+/// Inter, bundled, for macOS and Linux (and Windows if Segoe UI is
+/// missing): the BreysonLabs site's font after the system ones, so the app
+/// looks the same on every system. SIL Open Font License, see
+/// `assets/fonts/Inter-LICENSE.txt`.
+pub const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+pub const INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
+
+/// The UI font: Segoe UI and Segoe UI Semibold on Windows (read from the
+/// Windows font folder), else the bundled Inter Regular and SemiBold.
+/// eframe's system-font fallback still covers symbols and other scripts.
 pub fn install_fonts(ctx: &egui::Context) {
     let dir = std::env::var_os("WINDIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| "C:\\Windows".into())
         .join("Fonts");
     let mut defs = FontDefinitions::default();
-    if let Ok(bytes) = std::fs::read(dir.join("segoeui.ttf")) {
-        defs.font_data
-            .insert("segoeui".into(), Arc::new(FontData::from_owned(bytes)));
-        if let Some(list) = defs.families.get_mut(&FontFamily::Proportional) {
-            list.insert(0, "segoeui".into());
-        }
+    let (regular, semibold): (Arc<FontData>, Arc<FontData>) = match (
+        std::fs::read(dir.join("segoeui.ttf")),
+        std::fs::read(dir.join("seguisb.ttf")),
+    ) {
+        (Ok(r), Ok(b)) => (
+            Arc::new(FontData::from_owned(r)),
+            Arc::new(FontData::from_owned(b)),
+        ),
+        _ => (
+            Arc::new(FontData::from_static(INTER_REGULAR)),
+            Arc::new(FontData::from_static(INTER_SEMIBOLD)),
+        ),
+    };
+    defs.font_data.insert("ui-regular".into(), regular);
+    defs.font_data.insert("ui-semibold".into(), semibold);
+    if let Some(list) = defs.families.get_mut(&FontFamily::Proportional) {
+        list.insert(0, "ui-regular".into());
     }
-    let proportional = defs
+    let mut semibold_family = defs
         .families
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
-    let mut semibold = proportional;
-    if let Ok(bytes) = std::fs::read(dir.join("seguisb.ttf")) {
-        defs.font_data
-            .insert("seguisb".into(), Arc::new(FontData::from_owned(bytes)));
-        semibold.insert(0, "seguisb".into());
-    }
+    semibold_family.insert(0, "ui-semibold".into());
     // Always register the family so `semibold()` never names a missing one.
     defs.families
-        .insert(FontFamily::Name(SEMIBOLD.into()), semibold);
+        .insert(FontFamily::Name(SEMIBOLD.into()), semibold_family);
     HAS_SEMIBOLD.store(true, Ordering::Relaxed);
     ctx.set_fonts(defs);
 }

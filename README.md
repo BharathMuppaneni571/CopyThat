@@ -127,6 +127,7 @@ CopyThat is built on great open-source work:
 - **[egui / eframe](https://github.com/emilk/egui)**, the user interface (MIT / Apache-2.0).
 - **[tray-icon](https://github.com/tauri-apps/tray-icon)** and **[global-hotkey](https://github.com/tauri-apps/global-hotkey)** from the Tauri project (MIT / Apache-2.0).
 - **[arboard](https://github.com/1Password/arboard)** for clipboard access (MIT / Apache-2.0).
+- **[Inter](https://github.com/rsms/inter)** by Rasmus Andersson, the interface font on macOS and Linux (SIL Open Font License 1.1, [license](assets/fonts/Inter-LICENSE.txt)).
 
 Each is used under its own license; the full dependency list is in [Cargo.toml](Cargo.toml).
 
