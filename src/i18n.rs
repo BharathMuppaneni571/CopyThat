@@ -461,6 +461,32 @@ pub const KEYS: &[&str] = &[
     "Snooze {0} min",
     "Restart now",
     "Could not restart: {0}",
+    // Reminder date and time picker.
+    "Pick a date and time",
+    "Back",
+    "Hour",
+    "Minute",
+    // A month and its year in the calendar heading.
+    "{0} {1}",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+    "Mo",
+    "Tu",
+    "We",
+    "Th",
+    "Fr",
+    "Sa",
+    "Su",
 ];
 
 #[cfg(test)]

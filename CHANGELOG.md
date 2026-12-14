@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Changed
+- The reminder's date and time is picked, not typed: "Pick a date and time"
+  in the bell menu opens a month calendar (past days can't be picked) with
+  hour and minute steppers, a line showing the reminder that will be set,
+  and a Back arrow to the presets. It starts at the note's reminder or the
+  next whole hour; a time that has passed shows in red and can't be set.
+  Month and weekday names are translated.
+
 ## v0.0.7 — Reminder dates, snooze and restart after update
 
 Added

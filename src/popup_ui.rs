@@ -105,6 +105,15 @@ impl Tab {
     }
 }
 
+/// Which page of a note's reminder menu is showing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReminderPage {
+    /// Presets, the custom timer and removal.
+    Presets,
+    /// A month calendar and the time of day.
+    Picker,
+}
+
 /// The open reminder menu of one note.
 struct ReminderMenu {
     id: Uuid,
@@ -113,35 +122,76 @@ struct ReminderMenu {
     has_reminder: bool,
     /// The custom timer's length.
     minutes: u32,
-    /// The typed date and time, local, as `DATE_TIME_FORMAT`.
-    when: String,
+    page: ReminderPage,
+    /// The picked local day, hour and minute.
+    date: chrono::NaiveDate,
+    hour: u64,
+    minute: u64,
+    /// The first day of the month the calendar shows.
+    month: chrono::NaiveDate,
 }
-
-const DATE_TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
 
 impl ReminderMenu {
     fn new(id: Uuid, anchor: egui::Rect, remind_at: Option<chrono::DateTime<Utc>>) -> Self {
         use chrono::Timelike;
-        // The field starts at the note's reminder, else the next whole hour.
+        // The picker starts at the note's reminder, else the next whole hour.
         let now = chrono::Local::now();
         let at = remind_at
             .map(|at| at.with_timezone(&chrono::Local))
             .filter(|at| *at > now)
             .unwrap_or_else(|| now + chrono::Duration::minutes(i64::from(60 - now.minute())));
+        let date = at.date_naive();
         Self {
             id,
             anchor,
             has_reminder: remind_at.is_some(),
             minutes: 25,
-            when: at.format(DATE_TIME_FORMAT).to_string(),
+            page: ReminderPage::Presets,
+            date,
+            hour: at.hour().into(),
+            minute: at.minute().into(),
+            month: first_of_month(date),
         }
+    }
+
+    /// The picked date and time as UTC (None for a time skipped by a
+    /// daylight saving change).
+    fn picked(&self) -> Option<chrono::DateTime<Utc>> {
+        let hour = u32::try_from(self.hour).ok()?;
+        let minute = u32::try_from(self.minute).ok()?;
+        local_to_utc(self.date, hour, minute)
     }
 }
 
-/// Typed local date and time ("2026-12-24 18:30") as UTC.
-fn parse_local(s: &str) -> Option<chrono::DateTime<Utc>> {
-    let naive = chrono::NaiveDateTime::parse_from_str(s.trim(), DATE_TIME_FORMAT).ok()?;
-    let local = naive.and_local_timezone(chrono::Local).earliest()?;
+/// Month names and the calendar's weekday headings (weeks start on Monday).
+/// Each is an i18n key.
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const WEEKDAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+
+fn first_of_month(d: chrono::NaiveDate) -> chrono::NaiveDate {
+    use chrono::Datelike;
+    d.with_day(1).unwrap_or(d)
+}
+
+/// `hour:minute` local time on `date`, as UTC.
+fn local_to_utc(date: chrono::NaiveDate, hour: u32, minute: u32) -> Option<chrono::DateTime<Utc>> {
+    let local = date
+        .and_hms_opt(hour, minute, 0)?
+        .and_local_timezone(chrono::Local)
+        .earliest()?;
     Some(local.with_timezone(&Utc))
 }
 
@@ -150,11 +200,176 @@ fn local_at(day: u32, hour: u32, minute: u32) -> Option<chrono::DateTime<Utc>> {
     let date = chrono::Local::now()
         .date_naive()
         .checked_add_days(chrono::Days::new(day.into()))?;
-    let local = date
-        .and_hms_opt(hour, minute, 0)?
-        .and_local_timezone(chrono::Local)
-        .earliest()?;
-    Some(local.with_timezone(&Utc))
+    local_to_utc(date, hour, minute)
+}
+
+/// The days the calendar shows for `month` (its first day): whole weeks
+/// from Monday, so 28 to 42 days, some from the months around it.
+fn month_grid(month: chrono::NaiveDate) -> Vec<chrono::NaiveDate> {
+    use chrono::Datelike;
+    let lead = u64::from(month.weekday().num_days_from_monday());
+    let start = month
+        .checked_sub_days(chrono::Days::new(lead))
+        .unwrap_or(month);
+    let next = month
+        .checked_add_months(chrono::Months::new(1))
+        .unwrap_or(month);
+    let mut days = Vec::with_capacity(42);
+    let mut d = start;
+    for _ in 0..42 {
+        if d >= next && days.len() % 7 == 0 {
+            break;
+        }
+        days.push(d);
+        match d.succ_opt() {
+            Some(n) => d = n,
+            None => break,
+        }
+    }
+    days
+}
+
+/// A small chevron pointing left (`dir` < 0) or right.
+fn chevron(painter: &egui::Painter, center: egui::Pos2, dir: i32, color: egui::Color32) {
+    let s = if dir < 0 { -1.0 } else { 1.0 };
+    let stroke = Stroke::new(1.6, color);
+    let tip = pos2(center.x + 2.5 * s, center.y);
+    painter.line_segment([pos2(center.x - 2.5 * s, center.y - 5.0), tip], stroke);
+    painter.line_segment([tip, pos2(center.x - 2.5 * s, center.y + 5.0)], stroke);
+}
+
+/// A month calendar. The chevrons change the month and a click picks a day;
+/// days before `today` cannot be picked, and the calendar does not go back
+/// past this month.
+fn calendar(
+    ui: &mut egui::Ui,
+    month: &mut chrono::NaiveDate,
+    date: &mut chrono::NaiveDate,
+    today: chrono::NaiveDate,
+) {
+    use chrono::Datelike;
+    let c = theme::p();
+    let width = ui.available_width();
+    let cell = width / 7.0;
+    const NAV: f32 = 28.0;
+
+    // Month and year between the two chevrons.
+    let (head, _) = ui.allocate_exact_size(vec2(width, NAV), Sense::hover());
+    let index = usize::try_from(month.month0()).unwrap_or(0);
+    ui.painter().text(
+        head.center(),
+        egui::Align2::CENTER_CENTER,
+        tf("{0} {1}", &[&t(MONTHS[index]), &month.year()]),
+        theme::semibold(13.5),
+        c.text,
+    );
+    let this_month = first_of_month(today);
+    for dir in [-1, 1] {
+        let rect = if dir < 0 {
+            egui::Rect::from_min_size(head.min, vec2(NAV, NAV))
+        } else {
+            egui::Rect::from_min_size(pos2(head.right() - NAV, head.top()), vec2(NAV, NAV))
+        };
+        let enabled = dir > 0 || *month > this_month;
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let resp = ui.interact(rect, ui.scope_id().with(("reminder-month", dir)), sense);
+        if enabled && resp.hovered() {
+            ui.painter()
+                .circle_filled(rect.center(), NAV / 2.0 - 1.0, c.card_hover);
+        }
+        let color = if !enabled {
+            c.border_active
+        } else if resp.hovered() {
+            c.text
+        } else {
+            c.text_muted
+        };
+        chevron(ui.painter(), rect.center(), dir, color);
+        if enabled
+            && resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+        {
+            let moved = if dir < 0 {
+                month.checked_sub_months(chrono::Months::new(1))
+            } else {
+                month.checked_add_months(chrono::Months::new(1))
+            };
+            *month = moved.unwrap_or(*month);
+        }
+    }
+
+    // Weekday headings.
+    let (row, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+    for (i, wd) in WEEKDAYS.into_iter().enumerate() {
+        let x = row.left() + cell * (i as f32 + 0.5);
+        ui.painter().text(
+            pos2(x, row.center().y),
+            egui::Align2::CENTER_CENTER,
+            t(wd),
+            theme::regular(11.5),
+            c.text_muted,
+        );
+    }
+
+    // The days, one row per week.
+    const DAY: f32 = 28.0;
+    for week in month_grid(*month).chunks(7) {
+        let (row, _) = ui.allocate_exact_size(vec2(width, DAY), Sense::hover());
+        for (i, day) in week.iter().enumerate() {
+            let center = pos2(row.left() + cell * (i as f32 + 0.5), row.center().y);
+            let rect = egui::Rect::from_center_size(center, vec2(cell.min(DAY), DAY));
+            let past = *day < today;
+            let sense = if past { Sense::hover() } else { Sense::click() };
+            let resp = ui.interact(rect, ui.scope_id().with(("reminder-day", *day)), sense);
+            let selected = *day == *date;
+            let radius = DAY / 2.0 - 1.0;
+            if selected {
+                ui.painter().circle_filled(center, radius, c.ink);
+            } else if !past && resp.hovered() {
+                ui.painter().circle_filled(center, radius, c.card_hover);
+            }
+            if *day == today && !selected {
+                ui.painter()
+                    .circle_stroke(center, radius, Stroke::new(1.5, c.accent));
+            }
+            let color = if selected {
+                c.on_ink
+            } else if past {
+                c.border_active
+            } else if day.month() != month.month() {
+                c.text_muted
+            } else {
+                c.text
+            };
+            let font = if selected || *day == today {
+                theme::semibold(12.5)
+            } else {
+                theme::regular(12.5)
+            };
+            ui.painter().text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                day.day().to_string(),
+                font,
+                color,
+            );
+            if !past
+                && resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+            {
+                *date = *day;
+                if day.month() != month.month() {
+                    *month = first_of_month(*day);
+                }
+            }
+        }
+    }
 }
 
 /// What the user asked for this frame.
@@ -500,17 +715,22 @@ impl PopupUi {
         actions
     }
 
-    /// Reminder presets, a custom timer, and removal, under the bell.
+    /// The reminder menu under the bell: presets, a custom timer and
+    /// removal, and a second page to pick a date and time.
     fn reminder_menu_ui(&mut self, ctx: &egui::Context, out: &mut Vec<UiAction>) {
         let Some(menu) = &mut self.reminder_menu else {
             return;
         };
         let c = theme::p();
-        const W: f32 = 200.0;
+        // The calendar needs room for seven day columns.
+        let w: f32 = match menu.page {
+            ReminderPage::Presets => 200.0,
+            ReminderPage::Picker => 252.0,
+        };
         let mut chosen: Option<Option<chrono::DateTime<Utc>>> = None;
         let area = egui::Area::new(egui::Id::unique("copythat-reminder-menu"))
             .order(egui::Order::Foreground)
-            .fixed_pos(pos2(menu.anchor.right() - W, menu.anchor.bottom() + 4.0))
+            .fixed_pos(pos2(menu.anchor.right() - w, menu.anchor.bottom() + 4.0))
             .constrain(true)
             .show(ctx, |ui| {
                 egui::Frame::new()
@@ -520,13 +740,7 @@ impl PopupUi {
                     .inner_margin(egui::Margin::same(8))
                     .shadow(theme::shadow(&c))
                     .show(ui, |ui| {
-                        ui.set_width(W - 16.0);
-                        ui.label(
-                            egui::RichText::new(t("Remind me"))
-                                .font(theme::semibold(13.5))
-                                .color(c.text),
-                        );
-                        ui.add_space(2.0);
+                        ui.set_width(w - 16.0);
                         let now = Utc::now();
                         let item = |ui: &mut egui::Ui, label: &str| {
                             ui.add(
@@ -535,61 +749,140 @@ impl PopupUi {
                             )
                             .clicked()
                         };
-                        for mins in [10, 30] {
-                            if item(ui, &tf("In {0} min", &[&mins])) {
-                                chosen = Some(Some(now + chrono::Duration::minutes(mins)));
+                        match menu.page {
+                            ReminderPage::Presets => {
+                                ui.label(
+                                    egui::RichText::new(t("Remind me"))
+                                        .font(theme::semibold(13.5))
+                                        .color(c.text),
+                                );
+                                ui.add_space(2.0);
+                                for mins in [10, 30] {
+                                    if item(ui, &tf("In {0} min", &[&mins])) {
+                                        chosen = Some(Some(now + chrono::Duration::minutes(mins)));
+                                    }
+                                }
+                                if item(ui, t("In 1 hour")) {
+                                    chosen = Some(Some(now + chrono::Duration::hours(1)));
+                                }
+                                if let Some(at) = local_at(1, 9, 0)
+                                    && item(ui, t("Tomorrow at 9:00"))
+                                {
+                                    chosen = Some(Some(at));
+                                }
+                                if item(ui, t("Pick a date and time")) {
+                                    menu.page = ReminderPage::Picker;
+                                }
+                                ui.add_space(4.0);
+                                ui.label(
+                                    egui::RichText::new(t("Timer (minutes)"))
+                                        .font(theme::regular(12.0))
+                                        .color(c.text_muted),
+                                );
+                                ui.horizontal(|ui| {
+                                    ui.add(
+                                        egui::DragValue::new(&mut menu.minutes)
+                                            .range(1..=1440)
+                                            .speed(1),
+                                    );
+                                    let start = theme::primary_button(t("Start"))
+                                        .min_size(vec2(ui.available_width(), 28.0));
+                                    if ui.add(start).clicked() {
+                                        chosen = Some(Some(
+                                            now + chrono::Duration::minutes(i64::from(
+                                                menu.minutes,
+                                            )),
+                                        ));
+                                    }
+                                });
+                                if menu.has_reminder {
+                                    ui.add_space(4.0);
+                                    if item(ui, t("Remove reminder")) {
+                                        chosen = Some(None);
+                                    }
+                                }
                             }
-                        }
-                        if item(ui, t("In 1 hour")) {
-                            chosen = Some(Some(now + chrono::Duration::hours(1)));
-                        }
-                        if let Some(at) = local_at(1, 9, 0)
-                            && item(ui, t("Tomorrow at 9:00"))
-                        {
-                            chosen = Some(Some(at));
-                        }
-                        ui.add_space(4.0);
-                        ui.label(
-                            egui::RichText::new(t("Timer (minutes)"))
-                                .font(theme::regular(12.0))
-                                .color(c.text_muted),
-                        );
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                egui::DragValue::new(&mut menu.minutes)
-                                    .range(1..=1440)
-                                    .speed(1),
-                            );
-                            let start = theme::primary_button(t("Start"))
-                                .min_size(vec2(ui.available_width(), 28.0));
-                            if ui.add(start).clicked() {
-                                chosen = Some(Some(
-                                    now + chrono::Duration::minutes(i64::from(menu.minutes)),
-                                ));
-                            }
-                        });
-                        ui.add_space(4.0);
-                        ui.label(
-                            egui::RichText::new(t("Date and time"))
-                                .font(theme::regular(12.0))
-                                .color(c.text_muted),
-                        );
-                        let picked = parse_local(&menu.when).filter(|at| *at > now);
-                        ui.add(
-                            egui::TextEdit::singleline(&mut menu.when)
-                                .hint_text("YYYY-MM-DD HH:MM")
-                                .text_color(if picked.is_some() { c.text } else { c.err })
-                                .desired_width(f32::INFINITY),
-                        );
-                        let set = theme::primary_button(t("Set"))
-                            .min_size(vec2(ui.available_width(), 28.0));
-                        if ui.add_enabled(picked.is_some(), set).clicked() {
-                            chosen = Some(picked);
-                        }
-                        if menu.has_reminder {
-                            ui.add_space(4.0);
-                            if item(ui, t("Remove reminder")) {
-                                chosen = Some(None);
+                            ReminderPage::Picker => {
+                                // Back to the presets, then the page title.
+                                ui.horizontal(|ui| {
+                                    let (rect, resp) =
+                                        ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                                    let resp = resp
+                                        .on_hover_text(t("Back"))
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                    if resp.hovered() {
+                                        ui.painter().circle_filled(
+                                            rect.center(),
+                                            11.0,
+                                            c.card_hover,
+                                        );
+                                    }
+                                    chevron(ui.painter(), rect.center(), -1, c.text);
+                                    if resp.clicked() {
+                                        menu.page = ReminderPage::Presets;
+                                    }
+                                    ui.label(
+                                        egui::RichText::new(t("Date and time"))
+                                            .font(theme::semibold(13.5))
+                                            .color(c.text),
+                                    );
+                                });
+                                ui.add_space(2.0);
+                                let today = chrono::Local::now().date_naive();
+                                calendar(ui, &mut menu.month, &mut menu.date, today);
+                                ui.add_space(6.0);
+
+                                // Hour and minute, 24-hour like the rest of the app.
+                                let half = (ui.available_width() - 8.0) / 2.0;
+                                ui.horizontal_top(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                    for (label, salt, value, max, step) in [
+                                        (t("Hour"), "reminder-hour", &mut menu.hour, 23, 1),
+                                        (t("Minute"), "reminder-minute", &mut menu.minute, 59, 5),
+                                    ] {
+                                        ui.allocate_ui(vec2(half, 52.0), |ui| {
+                                            ui.vertical(|ui| {
+                                                ui.label(
+                                                    egui::RichText::new(label)
+                                                        .font(theme::regular(12.0))
+                                                        .color(c.text_muted),
+                                                );
+                                                theme::clock_spinner(
+                                                    ui,
+                                                    salt,
+                                                    value,
+                                                    0..=max,
+                                                    step,
+                                                    2,
+                                                );
+                                            });
+                                        });
+                                    }
+                                });
+                                ui.add_space(4.0);
+
+                                // What will be set; red and not settable once it has passed.
+                                let picked = menu.picked().filter(|at| *at > now);
+                                let summary = match menu.picked() {
+                                    Some(at) => tf("Reminder {0}", &[&store::clock_time(at)]),
+                                    None => t("Date and time").to_string(),
+                                };
+                                ui.label(
+                                    egui::RichText::new(summary)
+                                        .font(theme::regular(12.5))
+                                        .color(if picked.is_some() { c.text } else { c.err }),
+                                );
+                                ui.add_space(2.0);
+                                let set = theme::primary_button(t("Set"))
+                                    .min_size(vec2(ui.available_width(), 28.0));
+                                let clicked = ui
+                                    .vertical_centered_justified(|ui| {
+                                        ui.add_enabled(picked.is_some(), set).clicked()
+                                    })
+                                    .inner;
+                                if clicked {
+                                    chosen = Some(picked);
+                                }
                             }
                         }
                     });
@@ -1993,14 +2286,38 @@ mod tests {
     use crate::store::Source;
 
     #[test]
-    fn typed_reminder_time_parses() {
+    fn picked_reminder_time_is_local() {
         use chrono::Timelike;
-        let at = parse_local(" 2030-01-02 18:30 ").unwrap();
+        let date = chrono::NaiveDate::from_ymd_opt(2030, 1, 2).unwrap();
+        let at = local_to_utc(date, 18, 30).unwrap();
         let local = at.with_timezone(&chrono::Local);
+        assert_eq!(local.date_naive(), date);
         assert_eq!((local.hour(), local.minute()), (18, 30));
-        assert!(parse_local("2030-01-02").is_none());
-        assert!(parse_local("2030-13-02 18:30").is_none());
-        assert!(parse_local("tomorrow").is_none());
+        assert!(local_to_utc(date, 24, 0).is_none());
+        assert!(local_to_utc(date, 9, 60).is_none());
+    }
+
+    #[test]
+    fn month_grid_is_whole_weeks_from_monday() {
+        use chrono::{Datelike, Weekday};
+        for (y, m) in [(2026, 12), (2027, 2), (2028, 2), (2026, 6), (2027, 8)] {
+            let first = chrono::NaiveDate::from_ymd_opt(y, m, 1).unwrap();
+            let days = month_grid(first);
+            assert_eq!(days.len() % 7, 0, "{y}-{m}");
+            assert!((28..=42).contains(&days.len()), "{y}-{m}");
+            assert_eq!(days[0].weekday(), Weekday::Mon);
+            assert!(days.contains(&first));
+            let last = first
+                .checked_add_months(chrono::Months::new(1))
+                .unwrap()
+                .pred_opt()
+                .unwrap();
+            assert!(days.contains(&last), "{y}-{m}");
+            assert!(days.windows(2).all(|w| w[1] == w[0].succ_opt().unwrap()));
+        }
+        // February 2027 starts on a Monday and has 28 days: four rows exactly.
+        let feb = chrono::NaiveDate::from_ymd_opt(2027, 2, 1).unwrap();
+        assert_eq!(month_grid(feb).len(), 28);
     }
 
     #[test]

@@ -703,6 +703,31 @@ pub fn spinner(
     step: u64,
     suffix: &str,
 ) -> bool {
+    spinner_impl(ui, id_salt, value, range, step, suffix, 0)
+}
+
+/// A [`spinner`] that shows at least `digits` digits, zero-padded, for
+/// clock values such as "09" and "05".
+pub fn clock_spinner(
+    ui: &mut Ui,
+    id_salt: &str,
+    value: &mut u64,
+    range: std::ops::RangeInclusive<u64>,
+    step: u64,
+    digits: usize,
+) -> bool {
+    spinner_impl(ui, id_salt, value, range, step, "", digits)
+}
+
+fn spinner_impl(
+    ui: &mut Ui,
+    id_salt: &str,
+    value: &mut u64,
+    range: std::ops::RangeInclusive<u64>,
+    step: u64,
+    suffix: &str,
+    digits: usize,
+) -> bool {
     let c = p();
     let mut changed = false;
     let frame = egui::Frame::new()
@@ -720,10 +745,15 @@ pub fn spinner(
                 v.weak_bg_fill = Color32::TRANSPARENT;
                 v.bg_fill = Color32::TRANSPARENT;
             }
-            let dv = egui::DragValue::new(value)
+            let mut dv = egui::DragValue::new(value)
                 .range(range.clone())
                 .speed(1.0)
                 .suffix(suffix);
+            if digits > 0 {
+                dv = dv
+                    .custom_formatter(move |n, _| format!("{:0digits$}", n.max(0.0) as u64))
+                    .custom_parser(|s| s.trim().parse::<f64>().ok());
+            }
             changed |= ui.add(dv).changed();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // 20 px wide hit areas (the chevrons are drawn smaller).
