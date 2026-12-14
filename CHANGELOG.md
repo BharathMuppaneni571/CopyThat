@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.0.8 — Note labels, archive, repeating reminders and Markdown export
 
 Changed
 - The reminder's date and time is picked, not typed: "Pick a date and time"

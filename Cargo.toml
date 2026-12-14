@@ -1,6 +1,6 @@
 [package]
 name = "copythat"
-version = "0.0.7"
+version = "0.0.8"
 edition = "2024"
 # `cargo run` starts CopyThat; `copythat-note-editor` is the Linux editor.
 default-run = "copythat"
