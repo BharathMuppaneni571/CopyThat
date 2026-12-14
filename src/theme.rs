@@ -1011,6 +1011,43 @@ pub fn icon_pin(ui: &Ui, r: Rect, color: Color32) {
     ui.painter().line_segment([rot(0.0, 1.5), rot(0.0, 8.0)], s);
 }
 
+/// The swatch of a note color: mid tones that read on light and dark
+/// surfaces (a little brighter in dark mode).
+pub fn note_color(color: crate::notes::NoteColor) -> Color32 {
+    use crate::notes::NoteColor as N;
+    let dark = p().dark;
+    let (light, on_dark) = match color {
+        N::Red => ((0xe5, 0x48, 0x4d), (0xff, 0x63, 0x69)),
+        N::Orange => ((0xf7, 0x6b, 0x15), (0xff, 0x80, 0x1f)),
+        N::Yellow => ((0xd6, 0x9a, 0x00), (0xff, 0xc5, 0x3d)),
+        N::Green => ((0x30, 0xa4, 0x6c), (0x3d, 0xd6, 0x8c)),
+        N::Blue => ((0x00, 0x86, 0xf0), (0x3b, 0x9e, 0xff)),
+        N::Purple => ((0x8e, 0x4e, 0xc6), (0xb6, 0x8a, 0xf0)),
+    };
+    let (r, g, b) = if dark { on_dark } else { light };
+    Color32::from_rgb(r, g, b)
+}
+
+/// Tag for a note's color and labels: a label shape with a hole.
+pub fn icon_tag(ui: &Ui, r: Rect, color: Color32) {
+    let s = Stroke::new(1.4, color);
+    let k = r.width().min(r.height()) / 16.0;
+    let c = r.center();
+    let at = |x: f32, y: f32| c + vec2(x, y) * k;
+    let shape = [
+        at(-7.0, -7.0),
+        at(0.5, -7.0),
+        at(7.5, 0.0),
+        at(0.0, 7.5),
+        at(-7.0, 0.5),
+    ];
+    for i in 0..shape.len() {
+        ui.painter()
+            .line_segment([shape[i], shape[(i + 1) % shape.len()]], s);
+    }
+    ui.painter().circle_stroke(at(-3.2, -3.2), 1.4 * k, s);
+}
+
 /// Bell for reminders: a dome on a rim, with the clapper below.
 pub fn icon_bell(ui: &Ui, r: Rect, color: Color32) {
     let s = Stroke::new(1.4, color);

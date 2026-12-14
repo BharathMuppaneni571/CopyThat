@@ -270,5 +270,19 @@
   "Copy text or a screenshot and it shows up here.": "复制文本或截图，它就会显示在这里。",
   "Pin what you use often to keep it in Pinned.": "常用的内容可以固定，保留在“已固定”中。",
   "Write notes and set reminders in Notes.": "在“笔记”中写笔记并设置提醒。",
-  "Search everything from the box above.": "在上方的搜索框中搜索全部内容。"
+  "Search everything from the box above.": "在上方的搜索框中搜索全部内容。",
+  "Color and labels": "颜色和标签",
+  "Color": "颜色",
+  "No color": "无颜色",
+  "Red": "红色",
+  "Orange": "橙色",
+  "Yellow": "黄色",
+  "Green": "绿色",
+  "Blue": "蓝色",
+  "Purple": "紫色",
+  "Labels": "标签",
+  "No labels yet.": "还没有标签。",
+  "New label": "新标签",
+  "Add": "添加",
+  "A note can have up to {0} labels.": "一条笔记最多可以有 {0} 个标签。"
 }

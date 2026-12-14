@@ -270,5 +270,19 @@
   "Copy text or a screenshot and it shows up here.": "ടെക്സ്റ്റോ സ്ക്രീൻഷോട്ടോ പകർത്തുക, അത് ഇവിടെ കാണാം.",
   "Pin what you use often to keep it in Pinned.": "പതിവായി ഉപയോഗിക്കുന്നവ പിൻ ചെയ്യുക, അവ പിൻ ചെയ്തവയിൽ ഉണ്ടാകും.",
   "Write notes and set reminders in Notes.": "കുറിപ്പുകളിൽ കുറിപ്പ് എഴുതി ഓർമ്മപ്പെടുത്തൽ സജ്ജമാക്കുക.",
-  "Search everything from the box above.": "മുകളിലെ ബോക്സിൽ നിന്ന് എല്ലാം തിരയുക."
+  "Search everything from the box above.": "മുകളിലെ ബോക്സിൽ നിന്ന് എല്ലാം തിരയുക.",
+  "Color and labels": "നിറവും ലേബലുകളും",
+  "Color": "നിറം",
+  "No color": "നിറമില്ല",
+  "Red": "ചുവപ്പ്",
+  "Orange": "ഓറഞ്ച്",
+  "Yellow": "മഞ്ഞ",
+  "Green": "പച്ച",
+  "Blue": "നീല",
+  "Purple": "പർപ്പിൾ",
+  "Labels": "ലേബലുകൾ",
+  "No labels yet.": "ഇതുവരെ ലേബലുകളൊന്നുമില്ല.",
+  "New label": "പുതിയ ലേബൽ",
+  "Add": "ചേർക്കുക",
+  "A note can have up to {0} labels.": "ഒരു കുറിപ്പിന് പരമാവധി {0} ലേബലുകൾ ആകാം."
 }

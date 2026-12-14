@@ -270,5 +270,19 @@
   "Copy text or a screenshot and it shows up here.": "ટેક્સ્ટ અથવા સ્ક્રીનશૉટ કૉપિ કરો, તે અહીં દેખાશે.",
   "Pin what you use often to keep it in Pinned.": "જે વારંવાર વાપરો છો તેને પિન કરો, તે પિન કરેલામાં રહેશે.",
   "Write notes and set reminders in Notes.": "નોંધોમાં નોંધ લખો અને રિમાઇન્ડર સેટ કરો.",
-  "Search everything from the box above.": "ઉપરના બૉક્સમાંથી બધું શોધો."
+  "Search everything from the box above.": "ઉપરના બૉક્સમાંથી બધું શોધો.",
+  "Color and labels": "રંગ અને લેબલ",
+  "Color": "રંગ",
+  "No color": "કોઈ રંગ નહીં",
+  "Red": "લાલ",
+  "Orange": "નારંગી",
+  "Yellow": "પીળો",
+  "Green": "લીલો",
+  "Blue": "વાદળી",
+  "Purple": "જાંબલી",
+  "Labels": "લેબલ",
+  "No labels yet.": "હજી કોઈ લેબલ નથી.",
+  "New label": "નવું લેબલ",
+  "Add": "ઉમેરો",
+  "A note can have up to {0} labels.": "એક નોંધમાં વધુમાં વધુ {0} લેબલ હોઈ શકે."
 }

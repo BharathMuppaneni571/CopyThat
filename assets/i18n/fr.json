@@ -270,5 +270,19 @@
   "Copy text or a screenshot and it shows up here.": "Copiez du texte ou une capture d'écran : il apparaît ici.",
   "Pin what you use often to keep it in Pinned.": "Épinglez ce que vous utilisez souvent pour le garder dans « Épinglé ».",
   "Write notes and set reminders in Notes.": "Écrivez des notes et ajoutez des rappels dans Notes.",
-  "Search everything from the box above.": "Recherchez partout depuis la zone ci-dessus."
+  "Search everything from the box above.": "Recherchez partout depuis la zone ci-dessus.",
+  "Color and labels": "Couleur et étiquettes",
+  "Color": "Couleur",
+  "No color": "Aucune couleur",
+  "Red": "Rouge",
+  "Orange": "Orange",
+  "Yellow": "Jaune",
+  "Green": "Vert",
+  "Blue": "Bleu",
+  "Purple": "Violet",
+  "Labels": "Étiquettes",
+  "No labels yet.": "Aucune étiquette pour l'instant.",
+  "New label": "Nouvelle étiquette",
+  "Add": "Ajouter",
+  "A note can have up to {0} labels.": "Une note peut avoir jusqu'à {0} étiquettes."
 }

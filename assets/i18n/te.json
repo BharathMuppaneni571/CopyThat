@@ -270,5 +270,19 @@
   "Copy text or a screenshot and it shows up here.": "టెక్స్ట్ లేదా స్క్రీన్‌షాట్ కాపీ చేయండి, అది ఇక్కడ కనిపిస్తుంది.",
   "Pin what you use often to keep it in Pinned.": "తరచుగా వాడేవాటిని పిన్ చేయండి, అవి పిన్ చేసినవాటిలో ఉంటాయి.",
   "Write notes and set reminders in Notes.": "నోట్స్‌లో గమనిక రాసి రిమైండర్ పెట్టండి.",
-  "Search everything from the box above.": "పైన ఉన్న పెట్టె నుండి అన్నీ వెతకండి."
+  "Search everything from the box above.": "పైన ఉన్న పెట్టె నుండి అన్నీ వెతకండి.",
+  "Color and labels": "రంగు మరియు లేబుల్స్",
+  "Color": "రంగు",
+  "No color": "రంగు లేదు",
+  "Red": "ఎరుపు",
+  "Orange": "నారింజ",
+  "Yellow": "పసుపు",
+  "Green": "ఆకుపచ్చ",
+  "Blue": "నీలం",
+  "Purple": "ఊదా",
+  "Labels": "లేబుల్స్",
+  "No labels yet.": "ఇంకా లేబుల్స్ లేవు.",
+  "New label": "కొత్త లేబుల్",
+  "Add": "జోడించు",
+  "A note can have up to {0} labels.": "ఒక గమనికకు గరిష్ఠంగా {0} లేబుల్స్ ఉండవచ్చు."
 }

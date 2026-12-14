@@ -14,6 +14,10 @@
 //! process, which applies them (see [`pending_drafts`]). Drafts left behind
 //! (CopyThat was not running) are applied at the next start.
 //!
+//! A note can have a colour and labels. Both are optional fields, so files
+//! written before they existed load unchanged; a colour this version does
+//! not know reads as no colour instead of failing the whole file.
+//!
 //! Images in notes are files in `images/notes/<blake3>.<ext>`, referenced
 //! from the HTML as `note-images/<file>` (resolved by the editor's own
 //! protocol, so the stored HTML never contains a machine-specific path).
@@ -44,6 +48,76 @@ pub const NOTE_IMAGE_URL_PREFIX: &str = "note-images/";
 pub const MAX_NOTE_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 /// Images bigger than this together are not inlined when copying a note.
 const MAX_CLIPBOARD_IMAGE_BYTES: u64 = 15 * 1024 * 1024;
+/// Most labels one note keeps, and the longest label.
+pub const MAX_LABELS: usize = 8;
+pub const MAX_LABEL_CHARS: usize = 24;
+
+/// A note's colour, shown on its row.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum NoteColor {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+}
+
+impl NoteColor {
+    pub const ALL: [Self; 6] = [
+        Self::Red,
+        Self::Orange,
+        Self::Yellow,
+        Self::Green,
+        Self::Blue,
+        Self::Purple,
+    ];
+
+    /// The colour's name (an i18n key).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Red => "Red",
+            Self::Orange => "Orange",
+            Self::Yellow => "Yellow",
+            Self::Green => "Green",
+            Self::Blue => "Blue",
+            Self::Purple => "Purple",
+        }
+    }
+}
+
+/// A colour from a newer version, or a typo, reads as no colour.
+fn lenient_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<NoteColor>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|v| serde_json::from_value(v).ok()))
+}
+
+/// A label as stored: trimmed, inner spaces collapsed, at most
+/// MAX_LABEL_CHARS characters, without a leading '#'. None when empty.
+pub fn clean_label(label: &str) -> Option<String> {
+    let words: Vec<&str> = label
+        .trim()
+        .trim_start_matches('#')
+        .split_whitespace()
+        .collect();
+    let joined = words.join(" ");
+    let cut: String = joined.chars().take(MAX_LABEL_CHARS).collect();
+    let cut = cut.trim().to_string();
+    (!cut.is_empty()).then_some(cut)
+}
+
+/// Clean, de-duplicate (ignoring case, first spelling wins) and cap a
+/// label list.
+pub fn clean_labels<S: AsRef<str>>(labels: &[S]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for l in labels.iter().filter_map(|l| clean_label(l.as_ref())) {
+        if out.len() < MAX_LABELS && !out.iter().any(|o| o.to_lowercase() == l.to_lowercase()) {
+            out.push(l);
+        }
+    }
+    out
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Note {
@@ -65,6 +139,15 @@ pub struct Note {
     /// When to show a reminder notification; cleared once it has been shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remind_at: Option<DateTime<Utc>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_color",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub color: Option<NoteColor>,
+    /// Cleaned with [`clean_labels`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
 }
 
 impl Note {
@@ -78,8 +161,11 @@ impl Note {
         self.text.lines().map(str::trim).find(|l| !l.is_empty())
     }
 
+    /// Title, body and labels (as "#label", so both "work" and "#work"
+    /// find a note labelled Work).
     fn search_text(&self) -> String {
-        format!("{}\n{}", self.title, self.text).to_lowercase()
+        let labels: Vec<String> = self.labels.iter().map(|l| format!("#{l}")).collect();
+        format!("{}\n{}\n{}", self.title, self.text, labels.join(" ")).to_lowercase()
     }
 
     fn is_blank(title: &str, text: &str) -> bool {
@@ -245,6 +331,8 @@ impl NoteStore {
                 updated_at: now,
                 pinned: false,
                 remind_at: None,
+                color: None,
+                labels: Vec::new(),
             };
             let id = note.id;
             self.notes.insert(0, note);
@@ -294,6 +382,8 @@ impl NoteStore {
                     updated_at: now,
                     pinned: false,
                     remind_at: None,
+                    color: None,
+                    labels: Vec::new(),
                 },
             );
             self.touch();
@@ -336,6 +426,45 @@ impl NoteStore {
         note.remind_at = at;
         self.touch();
         true
+    }
+
+    /// Set or clear a note's colour (the note keeps its place).
+    pub fn set_color(&mut self, id: Uuid, color: Option<NoteColor>) -> bool {
+        let Some(note) = self.notes.iter_mut().find(|n| n.id == id) else {
+            return false;
+        };
+        if note.color == color {
+            return false;
+        }
+        note.color = color;
+        self.touch();
+        true
+    }
+
+    /// Replace a note's labels, cleaned (the note keeps its place).
+    pub fn set_labels<S: AsRef<str>>(&mut self, id: Uuid, labels: &[S]) -> bool {
+        let labels = clean_labels(labels);
+        let Some(note) = self.notes.iter_mut().find(|n| n.id == id) else {
+            return false;
+        };
+        if note.labels == labels {
+            return false;
+        }
+        note.labels = labels;
+        self.touch();
+        true
+    }
+
+    /// Every label in use, once each (ignoring case), sorted.
+    pub fn all_labels(&self) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        for l in self.notes.iter().flat_map(|n| &n.labels) {
+            if !all.iter().any(|a| a.to_lowercase() == l.to_lowercase()) {
+                all.push(l.clone());
+            }
+        }
+        all.sort_by_key(|l| l.to_lowercase());
+        all
     }
 
     /// The earliest reminder still to come.
@@ -661,6 +790,59 @@ mod tests {
         assert_eq!(s.next_reminder(), Some(soon));
         assert!(s.set_reminder(a, None));
         assert_eq!(s.next_reminder(), None);
+    }
+
+    #[test]
+    fn colors_and_labels_are_kept_cleaned_and_searchable() {
+        let (_d, mut s) = store();
+        let SaveOutcome::Created(a) = s.save(None, "Plan", "body") else {
+            panic!()
+        };
+        let SaveOutcome::Created(b) = s.save(None, "Other", "text") else {
+            panic!()
+        };
+        assert!(s.set_color(a, Some(NoteColor::Blue)));
+        assert!(!s.set_color(a, Some(NoteColor::Blue)));
+        assert!(s.set_labels(a, &["  #Work ", "work", "home   office", ""]));
+        assert_eq!(s.get(a).unwrap().labels, ["Work", "home office"]);
+        assert!(s.set_labels(b, &["Home office", "Ideas"]));
+        // The newest note's spelling wins (notes are newest first).
+        assert_eq!(s.all_labels(), ["Home office", "Ideas", "Work"]);
+        // Long labels are cut, and a note keeps at most MAX_LABELS.
+        let long = "x".repeat(MAX_LABEL_CHARS + 10);
+        assert_eq!(clean_label(&long).unwrap().chars().count(), MAX_LABEL_CHARS);
+        let many: Vec<String> = (0..20).map(|i| format!("l{i}")).collect();
+        assert_eq!(clean_labels(&many).len(), MAX_LABELS);
+        // Search finds labels with or without '#'.
+        let hits = |q: &str| filter_notes(&s.notes, q);
+        assert_eq!(hits("#work").len(), 1);
+        assert_eq!(hits("ideas").len(), 1);
+        // Editing keeps the colour and labels, and the note's place.
+        s.save(Some(a), "Plan", "edited");
+        s.save_rich(a, "Plan", "edited", "<p>edited</p>");
+        let note = s.get(a).unwrap();
+        assert_eq!(note.color, Some(NoteColor::Blue));
+        assert_eq!(note.labels, ["Work", "home office"]);
+    }
+
+    #[test]
+    fn notes_without_or_with_unknown_colors_load() {
+        let id = Uuid::new_v4();
+        let base = format!(
+            r#""id":"{id}","title":"T","text":"x","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z""#
+        );
+        // Written before colours and labels existed.
+        let old: Note = serde_json::from_str(&format!("{{{base}}}")).unwrap();
+        assert_eq!((old.color, old.labels.len()), (None, 0));
+        // A colour from a newer version reads as none, the rest still loads.
+        let newer: Note =
+            serde_json::from_str(&format!(r#"{{{base},"color":"teal","labels":["A"]}}"#)).unwrap();
+        assert_eq!((newer.color, newer.labels), (None, vec!["A".to_string()]));
+        let known: Note = serde_json::from_str(&format!(r#"{{{base},"color":"green"}}"#)).unwrap();
+        assert_eq!(known.color, Some(NoteColor::Green));
+        // Nothing new is written for a note with no colour or labels.
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(!json.contains("color") && !json.contains("labels"));
     }
 
     #[test]

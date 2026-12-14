@@ -92,3 +92,7 @@ Source: `src/editor.rs` (window, protocol, saving) and `assets/editor/` (page). 
 ## EmptyState
 
 Source: `src/popup_ui.rs` (`list`, `empty_icon`, `welcome_card`). An empty list shows a 20px muted icon in a 44px `card` circle, a 15px semibold title and a muted hint. With nothing copied and no notes yet, History shows the welcome card instead: a `card` panel (`radius-panel`, 18px padding) with an 18px semibold title, the popup hotkey and four tips, each with a 15px icon in a 28px `surface` circle.
+
+## NoteColorsAndLabels
+
+Source: `src/popup_ui.rs` (`note_row`, `label_menu_ui`, `label_chip`), `src/theme.rs` (`note_color`, `icon_tag`). Note colors are fixed mid tones (red, orange, yellow, green, blue, purple), a little brighter in dark mode, used only as an 8px dot before the title and as 18px swatches in the menu (selected: a 1.6px `ink` ring). Labels on a row are 17px pills, `surface` with a `border-strong` outline and 11.5px `text-muted` text, after the date, as many as fit. In the menu, labels are 24px chips: `ink` with `on-ink` text when on, outlined when off.

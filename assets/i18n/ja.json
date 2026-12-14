@@ -270,5 +270,19 @@
   "Copy text or a screenshot and it shows up here.": "テキストやスクリーンショットをコピーすると、ここに表示されます。",
   "Pin what you use often to keep it in Pinned.": "よく使うものはピン留めすると「ピン留め」に残ります。",
   "Write notes and set reminders in Notes.": "「メモ」でメモを書いてリマインダーを設定できます。",
-  "Search everything from the box above.": "上のボックスからすべてを検索できます。"
+  "Search everything from the box above.": "上のボックスからすべてを検索できます。",
+  "Color and labels": "色とラベル",
+  "Color": "色",
+  "No color": "色なし",
+  "Red": "赤",
+  "Orange": "オレンジ",
+  "Yellow": "黄",
+  "Green": "緑",
+  "Blue": "青",
+  "Purple": "紫",
+  "Labels": "ラベル",
+  "No labels yet.": "ラベルはまだありません。",
+  "New label": "新しいラベル",
+  "Add": "追加",
+  "A note can have up to {0} labels.": "1つのメモに付けられるラベルは{0}個までです。"
 }

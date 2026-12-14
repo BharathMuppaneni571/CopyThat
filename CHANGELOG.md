@@ -29,6 +29,11 @@ Added
   written: the popup hotkey and four short tips (copy, pin, notes, search).
 - Empty lists (Pinned, Notes, a search with no results) show an icon above
   their message.
+- Note colors and labels: a tag button on a note row opens a menu with six
+  colors and the labels in use, plus a field to add a new one (up to 8 per
+  note). A colored note shows a dot before its title; labels show as small
+  chips on the row. Search finds notes by label, with or without "#".
+  Both are optional fields in notes.json, so older files load unchanged.
 
 ## v0.0.7 — Reminder dates, snooze and restart after update
 

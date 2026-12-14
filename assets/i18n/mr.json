@@ -270,5 +270,19 @@
   "Copy text or a screenshot and it shows up here.": "मजकूर किंवा स्क्रीनशॉट कॉपी करा, तो इथे दिसेल.",
   "Pin what you use often to keep it in Pinned.": "जे वारंवार वापरता ते पिन करा, ते पिन केलेलेमध्ये राहील.",
   "Write notes and set reminders in Notes.": "नोट्समध्ये नोट लिहा आणि स्मरणपत्र सेट करा.",
-  "Search everything from the box above.": "वरच्या बॉक्समधून सगळं शोधा."
+  "Search everything from the box above.": "वरच्या बॉक्समधून सगळं शोधा.",
+  "Color and labels": "रंग आणि लेबल",
+  "Color": "रंग",
+  "No color": "रंग नाही",
+  "Red": "लाल",
+  "Orange": "नारिंगी",
+  "Yellow": "पिवळा",
+  "Green": "हिरवा",
+  "Blue": "निळा",
+  "Purple": "जांभळा",
+  "Labels": "लेबल",
+  "No labels yet.": "अजून कोणतेही लेबल नाही.",
+  "New label": "नवीन लेबल",
+  "Add": "जोडा",
+  "A note can have up to {0} labels.": "एका नोटला जास्तीत जास्त {0} लेबल असू शकतात."
 }

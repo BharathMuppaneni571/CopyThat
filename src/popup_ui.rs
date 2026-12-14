@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::about::About;
 use crate::i18n::{t, tf};
 use crate::images;
-use crate::notes::{self, Note, NoteStore};
+use crate::notes::{self, Note, NoteColor, NoteStore};
 use crate::settings::{CaptureMode, PanelData, SettingsAction, SettingsPanel};
 use crate::store::{self, Entry, EntryKind, Store};
 use crate::theme;
@@ -404,6 +404,10 @@ pub enum UiAction {
     NoteFromEntry(Uuid),
     /// Set (Some) or clear (None) a note's reminder.
     SetReminder(Uuid, Option<chrono::DateTime<Utc>>),
+    /// Set (Some) or clear (None) a note's color.
+    SetNoteColor(Uuid, Option<NoteColor>),
+    /// Replace a note's labels.
+    SetNoteLabels(Uuid, Vec<String>),
     Close,
     Settings(SettingsAction),
 }
@@ -429,6 +433,27 @@ struct HoverPreview {
     since: Instant,
 }
 
+/// The color and labels menu of a note, under its tag button. Changes
+/// apply as they are made.
+struct LabelMenu {
+    id: Uuid,
+    anchor: egui::Rect,
+    color: Option<NoteColor>,
+    labels: Vec<String>,
+    /// The "New label" field.
+    input: String,
+    focus_input: bool,
+    shown_at: Option<f64>,
+}
+
+/// What a note row's hover button does.
+#[derive(Clone)]
+enum RowButton {
+    Act(UiAction),
+    Reminder,
+    Labels,
+}
+
 pub struct PopupUi {
     pub view: View,
     /// Active list tab; kept while the app runs, so the popup reopens on it.
@@ -451,6 +476,8 @@ pub struct PopupUi {
     quick_note: bool,
     /// The reminder menu of a note, under the button that opened it.
     reminder_menu: Option<ReminderMenu>,
+    /// The color and labels menu of a note.
+    label_menu: Option<LabelMenu>,
     scroll_to_selected: bool,
     pending_delete: Option<PendingDelete>,
     status: Option<(String, Instant)>,
@@ -491,6 +518,7 @@ impl PopupUi {
             editing_note: None,
             quick_note: false,
             reminder_menu: None,
+            label_menu: None,
             scroll_to_selected: false,
             pending_delete: None,
             status: None,
@@ -522,6 +550,7 @@ impl PopupUi {
         self.editing_id = None;
         self.quick_note = false;
         self.reminder_menu = None;
+        self.label_menu = None;
         self.close_preview();
     }
 
@@ -552,6 +581,11 @@ impl PopupUi {
 
     /// A search looks through every tab at once (grouped by section) instead
     /// of only the active one.
+    /// A note's reminder or label menu is open.
+    fn menu_open(&self) -> bool {
+        self.reminder_menu.is_some() || self.label_menu.is_some()
+    }
+
     fn searching(&self) -> bool {
         !self.query.trim().is_empty()
     }
@@ -735,8 +769,10 @@ impl PopupUi {
         self.footer(ui, data);
         if self.view == View::List {
             self.reminder_menu_ui(&ctx, &mut actions);
+            self.label_menu_ui(&ctx, data, &mut actions);
         } else {
             self.reminder_menu = None;
+            self.label_menu = None;
         }
         self.about.show(&ctx);
         actions
@@ -954,6 +990,199 @@ impl PopupUi {
         }
     }
 
+    /// The color and labels menu under a note's tag button: a row of
+    /// swatches, the labels in use as chips to toggle, and a field for a new
+    /// label. Each change is applied at once.
+    fn label_menu_ui(
+        &mut self,
+        ctx: &egui::Context,
+        data: &PopupData<'_>,
+        out: &mut Vec<UiAction>,
+    ) {
+        let Some(menu) = &mut self.label_menu else {
+            return;
+        };
+        let c = theme::p();
+        let w: f32 = 248.0;
+        let since = *menu.shown_at.get_or_insert_with(|| ctx.input(|i| i.time));
+        let e = theme::ease_since(ctx, since, theme::MOTION_SECS);
+        // Labels used on any note, plus ones just added to this note.
+        let mut all = data.notes.all_labels();
+        for l in &menu.labels {
+            if !all.iter().any(|a| a.to_lowercase() == l.to_lowercase()) {
+                all.push(l.clone());
+            }
+        }
+        let mut color_changed = false;
+        let mut labels_changed = false;
+        let area = egui::Area::new(egui::Id::unique("copythat-label-menu"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos2(
+                menu.anchor.right() - w,
+                menu.anchor.bottom() + 4.0 - 6.0 * (1.0 - e),
+            ))
+            .constrain(true)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                ui.multiply_opacity(e);
+                egui::Frame::new()
+                    .fill(c.surface)
+                    .stroke(Stroke::new(1.0, c.border_strong))
+                    .corner_radius(CornerRadius::same(theme::panel_radius()))
+                    .inner_margin(egui::Margin::same(10))
+                    .shadow(theme::shadow(&c))
+                    .show(ui, |ui| {
+                        ui.set_width(w - 20.0);
+                        let heading = |ui: &mut egui::Ui, text: &str| {
+                            ui.label(
+                                RichText::new(text)
+                                    .font(theme::semibold(13.5))
+                                    .color(c.text),
+                            );
+                        };
+                        heading(ui, t("Color"));
+                        ui.add_space(4.0);
+                        // "No color" first, then the six colors.
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            let choices = std::iter::once(None).chain(NoteColor::ALL.map(Some));
+                            for choice in choices {
+                                let (r, resp) =
+                                    ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                                let resp = resp
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(match choice {
+                                        Some(col) => t(col.name()),
+                                        None => t("No color"),
+                                    });
+                                let p = ui.painter();
+                                match choice {
+                                    Some(col) => {
+                                        p.circle_filled(r.center(), 9.0, theme::note_color(col));
+                                    }
+                                    None => {
+                                        p.circle_stroke(
+                                            r.center(),
+                                            8.5,
+                                            Stroke::new(1.2, c.border_active),
+                                        );
+                                        let d = 5.5;
+                                        p.line_segment(
+                                            [r.center() + vec2(-d, d), r.center() + vec2(d, -d)],
+                                            Stroke::new(1.2, c.border_active),
+                                        );
+                                    }
+                                }
+                                if menu.color == choice {
+                                    p.circle_stroke(r.center(), 11.5, Stroke::new(1.6, c.ink));
+                                } else if resp.hovered() {
+                                    p.circle_stroke(
+                                        r.center(),
+                                        11.5,
+                                        Stroke::new(1.0, c.border_active),
+                                    );
+                                }
+                                if resp.clicked() && menu.color != choice {
+                                    menu.color = choice;
+                                    color_changed = true;
+                                }
+                            }
+                        });
+                        ui.add_space(8.0);
+                        heading(ui, t("Labels"));
+                        ui.add_space(4.0);
+                        if all.is_empty() {
+                            theme::muted(ui, t("No labels yet."));
+                        } else {
+                            let full = menu.labels.len() >= notes::MAX_LABELS;
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                for label in &all {
+                                    let on = menu
+                                        .labels
+                                        .iter()
+                                        .any(|l| l.to_lowercase() == label.to_lowercase());
+                                    if label_chip(ui, label, on, on || !full) {
+                                        if on {
+                                            menu.labels.retain(|l| {
+                                                l.to_lowercase() != label.to_lowercase()
+                                            });
+                                        } else {
+                                            menu.labels.push(label.clone());
+                                        }
+                                        labels_changed = true;
+                                    }
+                                }
+                            });
+                        }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            let add_w = 56.0;
+                            let field = ui.add(
+                                egui::TextEdit::singleline(&mut menu.input)
+                                    .desired_width(ui.available_width() - add_w - 6.0)
+                                    .margin(egui::Margin::symmetric(8, 6))
+                                    .char_limit(notes::MAX_LABEL_CHARS)
+                                    .hint_text(t("New label")),
+                            );
+                            if !menu.focus_input {
+                                menu.focus_input = true;
+                                field.request_focus();
+                            }
+                            let enter =
+                                field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            let ready = notes::clean_label(&menu.input).is_some()
+                                && menu.labels.len() < notes::MAX_LABELS;
+                            let add = theme::primary_button(t("Add")).min_size(vec2(add_w, 30.0));
+                            let clicked = ui.add_enabled(ready, add).clicked();
+                            if ready && (clicked || enter) {
+                                if let Some(l) = notes::clean_label(&menu.input) {
+                                    // Re-adding a label in another case uses
+                                    // the spelling already in use.
+                                    let l = all
+                                        .iter()
+                                        .find(|a| a.to_lowercase() == l.to_lowercase())
+                                        .cloned()
+                                        .unwrap_or(l);
+                                    if !menu
+                                        .labels
+                                        .iter()
+                                        .any(|m| m.to_lowercase() == l.to_lowercase())
+                                    {
+                                        menu.labels.push(l);
+                                        labels_changed = true;
+                                    }
+                                }
+                                menu.input.clear();
+                                field.request_focus();
+                            }
+                        });
+                        if menu.labels.len() >= notes::MAX_LABELS {
+                            theme::muted(
+                                ui,
+                                tf("A note can have up to {0} labels.", &[&notes::MAX_LABELS]),
+                            );
+                        }
+                    });
+            });
+        let (anchor, id) = (menu.anchor, menu.id);
+        if color_changed {
+            out.push(UiAction::SetNoteColor(id, menu.color));
+        }
+        if labels_changed {
+            out.push(UiAction::SetNoteLabels(id, menu.labels.clone()));
+        }
+        let clicked_outside = ctx.input(|i| {
+            i.pointer.any_click()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|p| !area.response.rect.contains(p) && !anchor.contains(p))
+        });
+        if clicked_outside {
+            self.label_menu = None;
+        }
+    }
+
     // ---------------------------------------------------------- keyboard
 
     /// List keys are consumed before widgets see them, so the search box
@@ -964,10 +1193,11 @@ impl PopupUi {
         }
         let esc = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
 
-        // The reminder menu takes the keyboard while it is open.
-        if self.reminder_menu.is_some() {
+        // A note menu takes the keyboard while it is open.
+        if self.menu_open() {
             if esc {
                 self.reminder_menu = None;
+                self.label_menu = None;
             }
             return;
         }
@@ -1903,8 +2133,8 @@ impl PopupUi {
             out.push(UiAction::Choose(id));
         }
         out.extend(row_actions);
-        // No row preview over an open reminder menu.
-        let hovered_row = hovered_row.filter(|_| self.reminder_menu.is_none());
+        // No row preview over an open note menu.
+        let hovered_row = hovered_row.filter(|_| !self.menu_open());
         self.hover_preview(ui, data, hovered_row, list_rect);
     }
 
@@ -1924,18 +2154,27 @@ impl PopupUi {
         let c = theme::p();
         let text_w = width - PAD_X * 2.0;
         let selected = row == self.selected;
-        let one_line = |ui: &egui::Ui, text: String, font: egui::FontId, color| {
+        let one_line = |ui: &egui::Ui, text: String, font: egui::FontId, color, max_width| {
             let mut job =
                 egui::text::LayoutJob::single_section(text, egui::TextFormat::simple(font, color));
             job.wrap = egui::text::TextWrapping {
-                max_width: text_w,
+                max_width,
                 max_rows: 1,
                 break_anywhere: true,
                 overflow_character: Some('…'),
             };
             ui.fonts_mut(|f| f.layout_job(job))
         };
-        let title_g = one_line(ui, note_title(note), theme::semibold(14.5), c.text);
+        // A colored note has a dot before its title.
+        const DOT_W: f32 = 14.0;
+        let dot_w = if note.color.is_some() { DOT_W } else { 0.0 };
+        let title_g = one_line(
+            ui,
+            note_title(note),
+            theme::semibold(14.5),
+            c.text,
+            text_w - dot_w,
+        );
         // The first body line that is not already the title.
         let body = note
             .text
@@ -1945,8 +2184,8 @@ impl PopupUi {
             .find(|l| Some(*l) != note.display_title())
             .map(|l| store::truncate_chars(l, PREVIEW_CHARS))
             .unwrap_or_default();
-        let body_g =
-            (!body.is_empty()).then(|| one_line(ui, body, theme::regular(13.5), c.text_muted));
+        let body_g = (!body.is_empty())
+            .then(|| one_line(ui, body, theme::regular(13.5), c.text_muted, text_w));
         let mut sub = Vec::new();
         if note.pinned {
             sub.push(t("Pinned").to_string());
@@ -1967,8 +2206,7 @@ impl PopupUi {
         let body_h = body_g.as_ref().map_or(0.0, |g| g.size().y + 2.0);
         let h = PAD_Y + title_g.size().y + body_h + 4.0 + sub_g.size().y + PAD_Y;
         let (rect, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
-        // None is the bell, which opens the reminder menu.
-        let mut buttons: Vec<(egui::Rect, Option<UiAction>)> = Vec::new();
+        let mut buttons: Vec<(egui::Rect, RowButton)> = Vec::new();
         if ui.is_rect_visible(rect) {
             let p = ui.painter();
             let bg = match (note.pinned, selected, resp.hovered()) {
@@ -1985,13 +2223,43 @@ impl PopupUi {
             let x = rect.left() + PAD_X;
             let mut y = rect.top() + PAD_Y;
             let title_h = title_g.size().y;
-            p.galley(pos2(x, y), title_g, c.text);
+            if let Some(color) = note.color {
+                p.circle_filled(
+                    pos2(x + 4.0, y + title_h / 2.0),
+                    4.0,
+                    theme::note_color(color),
+                );
+            }
+            p.galley(pos2(x + dot_w, y), title_g, c.text);
             y += title_h;
             if let Some(g) = body_g {
                 p.galley(pos2(x, y + 2.0), g, c.text_muted);
                 y += body_h;
             }
+            let sub_w = sub_g.size().x;
+            let sub_h = sub_g.size().y;
             p.galley(pos2(x, y + 4.0), sub_g, sub_color);
+            // Labels as small chips after the date, as many as fit.
+            let mut lx = x + sub_w + 8.0;
+            for label in &note.labels {
+                let g = p.layout_no_wrap(label.clone(), theme::regular(11.5), c.text_muted);
+                let chip = egui::Rect::from_min_size(
+                    pos2(lx, y + 4.0 + (sub_h - 17.0) / 2.0),
+                    vec2(g.size().x + 12.0, 17.0),
+                );
+                if chip.right() > rect.right() - PAD_X {
+                    break;
+                }
+                p.rect(
+                    chip,
+                    CornerRadius::same(9),
+                    c.surface,
+                    Stroke::new(1.0, c.border_strong),
+                    egui::StrokeKind::Inside,
+                );
+                p.galley(chip.center() - g.size() / 2.0, g, c.text_muted);
+                lx = chip.right() + 4.0;
+            }
             p.line_segment(
                 [
                     pos2(rect.left() + PAD_X, rect.bottom() - 0.5),
@@ -2000,12 +2268,13 @@ impl PopupUi {
                 Stroke::new(1.0, c.border),
             );
 
-            // Hover buttons, right to left: delete, copy, pin, reminder (same
+            // Hover buttons, right to left: delete, copy, pin, reminder,
+            // color and labels (same
             // scheme as history rows: painted here, hit-tested on click).
             if resp.hovered() || selected {
                 let (size, gap) = (22.0, 4.0);
                 let cy = rect.center().y;
-                let bg_w = 4.0 * (size + gap) + 10.0;
+                let bg_w = 5.0 * (size + gap) + 10.0;
                 p.rect_filled(
                     egui::Rect::from_min_max(
                         pos2(rect.right() - PAD_X - bg_w, rect.top() + 1.0),
@@ -2014,29 +2283,30 @@ impl PopupUi {
                     CornerRadius::ZERO,
                     bg,
                 );
-                // While the reminder menu is open its row buttons show no
+                // While a note menu is open its row buttons show no
                 // hover or tooltip, so nothing is drawn over the menu.
                 let pointer = ui
                     .input(|i| i.pointer.hover_pos())
-                    .filter(|_| self.reminder_menu.is_none());
+                    .filter(|_| !self.menu_open());
                 let pin_tip = if note.pinned { t("Unpin") } else { t("Pin") };
-                let items: [(theme::IconPainter, &str, Option<UiAction>); 4] = [
+                let items: [(theme::IconPainter, &str, RowButton); 5] = [
                     (
                         theme::icon_trash,
                         t("Delete"),
-                        Some(UiAction::DeleteNote(note.id)),
+                        RowButton::Act(UiAction::DeleteNote(note.id)),
                     ),
                     (
                         theme::icon_copy,
                         t("Copy"),
-                        Some(UiAction::CopyNote(note.id)),
+                        RowButton::Act(UiAction::CopyNote(note.id)),
                     ),
                     (
                         theme::icon_pin,
                         pin_tip,
-                        Some(UiAction::TogglePinNote(note.id)),
+                        RowButton::Act(UiAction::TogglePinNote(note.id)),
                     ),
-                    (theme::icon_bell, t("Remind me"), None),
+                    (theme::icon_bell, t("Remind me"), RowButton::Reminder),
+                    (theme::icon_tag, t("Color and labels"), RowButton::Labels),
                 ];
                 let mut bx = rect.right() - PAD_X;
                 for (paint, tip, action) in items {
@@ -2060,13 +2330,24 @@ impl PopupUi {
             let pointer = ui.input(|i| i.pointer.interact_pos());
             match pointer.and_then(|pos| buttons.iter().find(|(r, _)| r.contains(pos))) {
                 // Deleting a note always asks first.
-                Some((_, Some(UiAction::DeleteNote(id)))) => {
+                Some((_, RowButton::Act(UiAction::DeleteNote(id)))) => {
                     self.pending_delete = Some(PendingDelete::Note(*id));
                 }
-                Some((r, None)) => {
+                Some((r, RowButton::Reminder)) => {
                     self.reminder_menu = Some(ReminderMenu::new(note.id, *r, note.remind_at));
                 }
-                Some((_, Some(a))) => {
+                Some((r, RowButton::Labels)) => {
+                    self.label_menu = Some(LabelMenu {
+                        id: note.id,
+                        anchor: *r,
+                        color: note.color,
+                        labels: note.labels.clone(),
+                        input: String::new(),
+                        focus_input: false,
+                        shown_at: None,
+                    });
+                }
+                Some((_, RowButton::Act(a))) => {
                     action = Some(a.clone());
                     if matches!(a, UiAction::TogglePinNote(_)) {
                         self.select_id_after_refresh = Some(note.id);
@@ -2223,6 +2504,44 @@ impl PopupUi {
         }
         self.logo.as_ref().map(|(_, t)| t.clone())
     }
+}
+
+/// A label chip that toggles: ink when on, outlined when off. Returns true
+/// when clicked.
+fn label_chip(ui: &mut egui::Ui, label: &str, on: bool, enabled: bool) -> bool {
+    let c = theme::p();
+    let color = if on { c.on_ink } else { c.text };
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), theme::regular(12.5), color);
+    let size = vec2(g.size().x + 20.0, 24.0);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (r, resp) = ui.allocate_exact_size(size, sense);
+    let resp = if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    };
+    let (fill, stroke) = match (on, resp.hovered() && enabled) {
+        (true, _) => (c.ink, c.ink),
+        (false, true) => (c.card_hover, c.border_strong),
+        (false, false) => (c.surface, c.border_strong),
+    };
+    let p = ui.painter();
+    p.rect(
+        r,
+        CornerRadius::same(12),
+        fill,
+        Stroke::new(1.0, stroke),
+        egui::StrokeKind::Inside,
+    );
+    let text_color = if enabled { color } else { c.border_active };
+    p.galley_with_override_text_color(r.center() - g.size() / 2.0, g, text_color);
+    resp.clicked()
 }
 
 /// An empty list's icon: drawn muted in a soft 44 px circle.

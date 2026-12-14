@@ -270,5 +270,19 @@
   "Copy text or a screenshot and it shows up here.": "உரை அல்லது திரைப்பிடிப்பை நகலெடுங்கள், அது இங்கே தோன்றும்.",
   "Pin what you use often to keep it in Pinned.": "அடிக்கடி பயன்படுத்துவதைப் பின் செய்யுங்கள், அது பின் செய்தவையில் இருக்கும்.",
   "Write notes and set reminders in Notes.": "குறிப்புகளில் குறிப்பு எழுதி நினைவூட்டல் அமைக்கவும்.",
-  "Search everything from the box above.": "மேலே உள்ள பெட்டியில் எல்லாவற்றையும் தேடுங்கள்."
+  "Search everything from the box above.": "மேலே உள்ள பெட்டியில் எல்லாவற்றையும் தேடுங்கள்.",
+  "Color and labels": "நிறம் மற்றும் லேபிள்கள்",
+  "Color": "நிறம்",
+  "No color": "நிறம் இல்லை",
+  "Red": "சிவப்பு",
+  "Orange": "ஆரஞ்சு",
+  "Yellow": "மஞ்சள்",
+  "Green": "பச்சை",
+  "Blue": "நீலம்",
+  "Purple": "ஊதா",
+  "Labels": "லேபிள்கள்",
+  "No labels yet.": "இன்னும் லேபிள்கள் இல்லை.",
+  "New label": "புதிய லேபிள்",
+  "Add": "சேர்",
+  "A note can have up to {0} labels.": "ஒரு குறிப்பில் அதிகபட்சம் {0} லேபிள்கள் இருக்கலாம்."
 }

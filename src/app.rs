@@ -757,6 +757,12 @@ impl CopyThatApp {
                 }
             }
             UiAction::SetReminder(id, at) => self.set_reminder(id, at),
+            UiAction::SetNoteColor(id, color) => {
+                self.notes.set_color(id, color);
+            }
+            UiAction::SetNoteLabels(id, labels) => {
+                self.notes.set_labels(id, &labels);
+            }
             UiAction::Close => self.dismiss(ctx),
             UiAction::Settings(a) => self.apply_settings_action(ctx, a),
         }
