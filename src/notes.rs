@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Local, NaiveDate, TimeZone, Utc, Weekday};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -85,6 +85,89 @@ impl NoteColor {
             Self::Purple => "Purple",
         }
     }
+}
+
+/// How often a reminder repeats.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum RepeatEvery {
+    Day,
+    /// Monday to Friday.
+    Weekday,
+    Week,
+    Month,
+}
+
+impl RepeatEvery {
+    pub const ALL: [Self; 4] = [Self::Day, Self::Weekday, Self::Week, Self::Month];
+
+    /// The choice's name (an i18n key).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Day => "Every day",
+            Self::Weekday => "Weekdays",
+            Self::Week => "Every week",
+            Self::Month => "Every month",
+        }
+    }
+}
+
+/// A repeating reminder: `start` (the first one) sets the local time of
+/// day, the weekday and the day of the month. A monthly reminder on the
+/// 31st falls on the last day of shorter months.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Repeat {
+    pub every: RepeatEvery,
+    pub start: DateTime<Utc>,
+}
+
+/// The first reminder of `repeat` after `after`, in the time zone `tz`
+/// (None only if no day in the next 400 matches, which cannot happen).
+pub fn next_occurrence<Tz: TimeZone>(
+    repeat: &Repeat,
+    after: DateTime<Utc>,
+    tz: &Tz,
+) -> Option<DateTime<Utc>> {
+    let start = repeat.start.with_timezone(tz);
+    let time = start.time();
+    let first_day = after.with_timezone(tz).date_naive().max(start.date_naive());
+    let matches = |d: NaiveDate| match repeat.every {
+        RepeatEvery::Day => true,
+        RepeatEvery::Weekday => !matches!(d.weekday(), Weekday::Sat | Weekday::Sun),
+        RepeatEvery::Week => d.weekday() == start.weekday(),
+        RepeatEvery::Month => d.day() == start.day().min(days_in_month(d)),
+    };
+    first_day
+        .iter_days()
+        .take(400)
+        .filter(|d| matches(*d))
+        .filter_map(|d| {
+            // A time skipped by a daylight saving change moves an hour on.
+            let at = d.and_time(time);
+            tz.from_local_datetime(&at).earliest().or_else(|| {
+                tz.from_local_datetime(&(at + chrono::Duration::hours(1)))
+                    .earliest()
+            })
+        })
+        .map(|t| t.with_timezone(&Utc))
+        .find(|t| *t > after)
+}
+
+fn days_in_month(d: NaiveDate) -> u32 {
+    let (y, m) = (d.year(), d.month());
+    let next = if m == 12 {
+        NaiveDate::from_ymd_opt(y + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(y, m + 1, 1)
+    };
+    next.and_then(|n| n.pred_opt()).map_or(28, |l| l.day())
+}
+
+/// A repeat from a newer version reads as none (the reminder then fires
+/// once) instead of failing the whole file.
+fn lenient_repeat<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Repeat>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|v| serde_json::from_value(v).ok()))
 }
 
 /// A colour from a newer version, or a typo, reads as no colour.
@@ -148,6 +231,14 @@ pub struct Note {
     /// Cleaned with [`clean_labels`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
+    /// When set, `remind_at` moves on to the next time instead of clearing
+    /// once the reminder has been shown.
+    #[serde(
+        default,
+        deserialize_with = "lenient_repeat",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub repeat: Option<Repeat>,
 }
 
 impl Note {
@@ -333,6 +424,7 @@ impl NoteStore {
                 remind_at: None,
                 color: None,
                 labels: Vec::new(),
+                repeat: None,
             };
             let id = note.id;
             self.notes.insert(0, note);
@@ -384,6 +476,7 @@ impl NoteStore {
                     remind_at: None,
                     color: None,
                     labels: Vec::new(),
+                    repeat: None,
                 },
             );
             self.touch();
@@ -418,12 +511,36 @@ impl NoteStore {
         Some(pinned)
     }
 
-    /// Set or clear a note's reminder (the note keeps its place).
+    /// Set a one-off reminder, or clear the reminder (None); either way
+    /// any repeat ends. The note keeps its place.
     pub fn set_reminder(&mut self, id: Uuid, at: Option<DateTime<Utc>>) -> bool {
+        self.set_repeating_reminder(id, at, None)
+    }
+
+    /// Set a reminder at `at` that repeats `every` (None: once), or clear
+    /// the reminder (`at` None). The note keeps its place.
+    pub fn set_repeating_reminder(
+        &mut self,
+        id: Uuid,
+        at: Option<DateTime<Utc>>,
+        every: Option<RepeatEvery>,
+    ) -> bool {
         let Some(note) = self.notes.iter_mut().find(|n| n.id == id) else {
             return false;
         };
         note.remind_at = at;
+        note.repeat = at.zip(every).map(|(start, every)| Repeat { every, start });
+        self.touch();
+        true
+    }
+
+    /// Show the reminder again at `at`, keeping any repeat (the next one
+    /// after the snoozed reminder still follows the schedule).
+    pub fn snooze(&mut self, id: Uuid, at: DateTime<Utc>) -> bool {
+        let Some(note) = self.notes.iter_mut().find(|n| n.id == id) else {
+            return false;
+        };
+        note.remind_at = Some(at);
         self.touch();
         true
     }
@@ -474,12 +591,21 @@ impl NoteStore {
 
     /// Clear and return the notes whose reminder is due at `now` (including
     /// ones missed while CopyThat was not running).
+    /// A repeating reminder moves on to its next time after `now` (one
+    /// notification however many were missed).
     pub fn take_due(&mut self, now: DateTime<Utc>) -> Vec<Note> {
+        self.take_due_in(now, &Local)
+    }
+
+    fn take_due_in<Tz: TimeZone>(&mut self, now: DateTime<Utc>, tz: &Tz) -> Vec<Note> {
         let mut due = Vec::new();
         for n in &mut self.notes {
             if n.remind_at.is_some_and(|at| at <= now) {
-                n.remind_at = None;
                 due.push(n.clone());
+                n.remind_at = n.repeat.and_then(|r| next_occurrence(&r, now, tz));
+                if n.remind_at.is_none() {
+                    n.repeat = None;
+                }
             }
         }
         if !due.is_empty() {
@@ -843,6 +969,64 @@ mod tests {
         // Nothing new is written for a note with no colour or labels.
         let json = serde_json::to_string(&old).unwrap();
         assert!(!json.contains("color") && !json.contains("labels"));
+    }
+
+    #[test]
+    fn repeating_reminders_follow_their_schedule() {
+        let ist = chrono::FixedOffset::east_opt(5 * 3600 + 1800).unwrap();
+        let at = |y, m, d, h, min| {
+            ist.with_ymd_and_hms(y, m, d, h, min, 0)
+                .unwrap()
+                .with_timezone(&Utc)
+        };
+        // Monday 2026-12-14 09:00 local.
+        let start = at(2026, 12, 14, 9, 0);
+        let next = |every, after| next_occurrence(&Repeat { every, start }, after, &ist);
+        assert_eq!(next(RepeatEvery::Day, start), Some(at(2026, 12, 15, 9, 0)));
+        // Before the start, the start itself is next.
+        assert_eq!(next(RepeatEvery::Day, at(2026, 12, 1, 0, 0)), Some(start));
+        // Friday's reminder is followed by Monday's.
+        assert_eq!(
+            next(RepeatEvery::Weekday, at(2026, 12, 18, 9, 0)),
+            Some(at(2026, 12, 21, 9, 0))
+        );
+        assert_eq!(next(RepeatEvery::Week, start), Some(at(2026, 12, 21, 9, 0)));
+        assert_eq!(next(RepeatEvery::Month, start), Some(at(2027, 1, 14, 9, 0)));
+        // The 31st falls on the last day of shorter months.
+        let end = at(2027, 1, 31, 9, 0);
+        let monthly = Repeat {
+            every: RepeatEvery::Month,
+            start: end,
+        };
+        assert_eq!(
+            next_occurrence(&monthly, end, &ist),
+            Some(at(2027, 2, 28, 9, 0))
+        );
+
+        // A due repeating reminder moves on instead of clearing; many
+        // missed days still give one notification.
+        let (_d, mut s) = store();
+        let SaveOutcome::Created(a) = s.save(None, "Standup", "") else {
+            panic!()
+        };
+        assert!(s.set_repeating_reminder(a, Some(start), Some(RepeatEvery::Day)));
+        let late = at(2026, 12, 20, 12, 0);
+        assert_eq!(s.take_due_in(late, &ist).len(), 1);
+        assert_eq!(s.get(a).unwrap().remind_at, Some(at(2026, 12, 21, 9, 0)));
+        assert!(s.take_due_in(late, &ist).is_empty());
+        // A snooze keeps the schedule for the reminder after it.
+        assert!(s.snooze(a, at(2026, 12, 20, 12, 5)));
+        assert_eq!(s.take_due_in(at(2026, 12, 20, 12, 5), &ist).len(), 1);
+        assert_eq!(s.get(a).unwrap().remind_at, Some(at(2026, 12, 21, 9, 0)));
+        // A one-off reminder or removing it ends the repeat.
+        assert!(s.set_reminder(a, Some(at(2026, 12, 22, 8, 0))));
+        assert_eq!(s.get(a).unwrap().repeat, None);
+        assert!(s.set_repeating_reminder(a, Some(start), Some(RepeatEvery::Week)));
+        assert!(s.set_reminder(a, None));
+        assert_eq!(
+            (s.get(a).unwrap().remind_at, s.get(a).unwrap().repeat),
+            (None, None)
+        );
     }
 
     #[test]

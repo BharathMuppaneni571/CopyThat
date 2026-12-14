@@ -284,5 +284,12 @@
   "No labels yet.": "Aún no hay etiquetas.",
   "New label": "Nueva etiqueta",
   "Add": "Añadir",
-  "A note can have up to {0} labels.": "Una nota puede tener hasta {0} etiquetas."
+  "A note can have up to {0} labels.": "Una nota puede tener hasta {0} etiquetas.",
+  "Repeat": "Repetir",
+  "Once": "Una vez",
+  "Every day": "Cada día",
+  "Weekdays": "Días laborables",
+  "Every week": "Cada semana",
+  "Every month": "Cada mes",
+  "Repeats: {0}": "Se repite: {0}"
 }

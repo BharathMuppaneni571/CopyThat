@@ -284,5 +284,12 @@
   "No labels yet.": "હજી કોઈ લેબલ નથી.",
   "New label": "નવું લેબલ",
   "Add": "ઉમેરો",
-  "A note can have up to {0} labels.": "એક નોંધમાં વધુમાં વધુ {0} લેબલ હોઈ શકે."
+  "A note can have up to {0} labels.": "એક નોંધમાં વધુમાં વધુ {0} લેબલ હોઈ શકે.",
+  "Repeat": "પુનરાવર્તન",
+  "Once": "એક વાર",
+  "Every day": "દરરોજ",
+  "Weekdays": "અઠવાડિયાના દિવસો",
+  "Every week": "દર અઠવાડિયે",
+  "Every month": "દર મહિને",
+  "Repeats: {0}": "પુનરાવર્તન: {0}"
 }

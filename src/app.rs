@@ -422,8 +422,14 @@ impl CopyThatApp {
                     }
                 }
                 AppEvent::Snooze { id, minutes } => {
+                    // Keeps a repeating reminder's schedule.
                     let at = Utc::now() + chrono::Duration::minutes(minutes.into());
-                    self.set_reminder(id, Some(at));
+                    if self.notes.snooze(id, at) {
+                        self.ui.set_status(tf(
+                            "Reminder set for {0}",
+                            &[&crate::store::clock_time(at)],
+                        ));
+                    }
                 }
                 AppEvent::Editor { id, closed } => {
                     self.apply_note_drafts();
@@ -756,7 +762,7 @@ impl CopyThatApp {
                     self.open_editor(ctx, Some(note));
                 }
             }
-            UiAction::SetReminder(id, at) => self.set_reminder(id, at),
+            UiAction::SetReminder(id, at, repeat) => self.set_reminder(id, at, repeat),
             UiAction::SetNoteColor(id, color) => {
                 self.notes.set_color(id, color);
             }
@@ -817,8 +823,13 @@ impl CopyThatApp {
         }
     }
 
-    fn set_reminder(&mut self, id: Uuid, at: Option<chrono::DateTime<Utc>>) {
-        if !self.notes.set_reminder(id, at) {
+    fn set_reminder(
+        &mut self,
+        id: Uuid,
+        at: Option<chrono::DateTime<Utc>>,
+        repeat: Option<crate::notes::RepeatEvery>,
+    ) {
+        if !self.notes.set_repeating_reminder(id, at, repeat) {
             return;
         }
         let msg = match at {

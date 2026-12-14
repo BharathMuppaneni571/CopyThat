@@ -34,6 +34,11 @@ Added
   note). A colored note shows a dot before its title; labels show as small
   chips on the row. Search finds notes by label, with or without "#".
   Both are optional fields in notes.json, so older files load unchanged.
+- Repeating reminders: the date and time picker has a Repeat row (Once,
+  Every day, Weekdays, Every week, Every month). When a repeating reminder
+  is due it moves on to the next time; a monthly one on the 31st falls on
+  the last day of shorter months. The row shows the repeat after the time,
+  and Snooze keeps it. A preset or the timer sets a one-time reminder.
 
 ## v0.0.7 — Reminder dates, snooze and restart after update
 

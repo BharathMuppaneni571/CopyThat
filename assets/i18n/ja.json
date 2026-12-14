@@ -284,5 +284,12 @@
   "No labels yet.": "ラベルはまだありません。",
   "New label": "新しいラベル",
   "Add": "追加",
-  "A note can have up to {0} labels.": "1つのメモに付けられるラベルは{0}個までです。"
+  "A note can have up to {0} labels.": "1つのメモに付けられるラベルは{0}個までです。",
+  "Repeat": "繰り返し",
+  "Once": "1回のみ",
+  "Every day": "毎日",
+  "Weekdays": "平日",
+  "Every week": "毎週",
+  "Every month": "毎月",
+  "Repeats: {0}": "繰り返し: {0}"
 }

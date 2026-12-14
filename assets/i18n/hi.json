@@ -284,5 +284,12 @@
   "No labels yet.": "अभी कोई लेबल नहीं है।",
   "New label": "नया लेबल",
   "Add": "जोड़ें",
-  "A note can have up to {0} labels.": "एक नोट में अधिकतम {0} लेबल हो सकते हैं।"
+  "A note can have up to {0} labels.": "एक नोट में अधिकतम {0} लेबल हो सकते हैं।",
+  "Repeat": "दोहराएँ",
+  "Once": "एक बार",
+  "Every day": "हर दिन",
+  "Weekdays": "कार्यदिवस",
+  "Every week": "हर हफ़्ते",
+  "Every month": "हर महीने",
+  "Repeats: {0}": "दोहराव: {0}"
 }

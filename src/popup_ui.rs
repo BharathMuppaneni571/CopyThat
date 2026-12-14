@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::about::About;
 use crate::i18n::{t, tf};
 use crate::images;
-use crate::notes::{self, Note, NoteColor, NoteStore};
+use crate::notes::{self, Note, NoteColor, NoteStore, RepeatEvery};
 use crate::settings::{CaptureMode, PanelData, SettingsAction, SettingsPanel};
 use crate::store::{self, Entry, EntryKind, Store};
 use crate::theme;
@@ -131,10 +131,17 @@ struct ReminderMenu {
     month: chrono::NaiveDate,
     /// When the menu (or its current page) appeared, for its fade and slide.
     shown_at: Option<f64>,
+    /// How the picked reminder repeats (None: once). Starts as the note's.
+    repeat: Option<RepeatEvery>,
 }
 
 impl ReminderMenu {
-    fn new(id: Uuid, anchor: egui::Rect, remind_at: Option<chrono::DateTime<Utc>>) -> Self {
+    fn new(
+        id: Uuid,
+        anchor: egui::Rect,
+        remind_at: Option<chrono::DateTime<Utc>>,
+        repeat: Option<RepeatEvery>,
+    ) -> Self {
         use chrono::Timelike;
         // The picker starts at the note's reminder, else the next whole hour.
         let now = chrono::Local::now();
@@ -154,6 +161,7 @@ impl ReminderMenu {
             minute: at.minute().into(),
             month: first_of_month(date),
             shown_at: None,
+            repeat,
         }
     }
 
@@ -402,8 +410,8 @@ pub enum UiAction {
     OpenNote(Option<Uuid>),
     /// Make a new note from a text entry and open it in the editor.
     NoteFromEntry(Uuid),
-    /// Set (Some) or clear (None) a note's reminder.
-    SetReminder(Uuid, Option<chrono::DateTime<Utc>>),
+    /// Set (Some) or clear (None) a note's reminder, repeating or once.
+    SetReminder(Uuid, Option<chrono::DateTime<Utc>>, Option<RepeatEvery>),
     /// Set (Some) or clear (None) a note's color.
     SetNoteColor(Uuid, Option<NoteColor>),
     /// Replace a note's labels.
@@ -791,6 +799,8 @@ impl PopupUi {
             ReminderPage::Picker => 252.0,
         };
         let mut chosen: Option<Option<chrono::DateTime<Utc>>> = None;
+        // Only the picker sets a repeat; presets and the timer are once.
+        let mut chosen_repeat: Option<RepeatEvery> = None;
         // Fades in and drops into place from just under the bell.
         let since = *menu.shown_at.get_or_insert_with(|| ctx.input(|i| i.time));
         let e = theme::ease_since(ctx, since, theme::MOTION_SECS);
@@ -827,6 +837,11 @@ impl PopupUi {
                                         .font(theme::semibold(13.5))
                                         .color(c.text),
                                 );
+                                if menu.has_reminder
+                                    && let Some(r) = menu.repeat
+                                {
+                                    theme::muted(ui, tf("Repeats: {0}", &[&t(r.name())]));
+                                }
                                 ui.add_space(2.0);
                                 for mins in [10, 30] {
                                     if item(ui, &tf("In {0} min", &[&mins])) {
@@ -946,13 +961,38 @@ impl PopupUi {
                                         });
                                     }
                                 });
-                                ui.add_space(4.0);
+                                ui.add_space(6.0);
+                                ui.label(
+                                    egui::RichText::new(t("Repeat"))
+                                        .font(theme::regular(12.0))
+                                        .color(c.text_muted),
+                                );
+                                ui.add_space(2.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                    let choices =
+                                        std::iter::once(None).chain(RepeatEvery::ALL.map(Some));
+                                    for choice in choices {
+                                        let name = choice.map_or(t("Once"), |r| t(r.name()));
+                                        if label_chip(ui, name, menu.repeat == choice, true) {
+                                            menu.repeat = choice;
+                                        }
+                                    }
+                                });
+                                ui.add_space(6.0);
 
                                 // What will be set; red and not settable once it has passed.
                                 let picked = menu.picked().filter(|at| *at > now);
-                                let summary = match menu.picked() {
-                                    Some(at) => tf("Reminder {0}", &[&store::clock_time(at)]),
-                                    None => t("Date and time").to_string(),
+                                let summary = match (menu.picked(), menu.repeat) {
+                                    (Some(at), None) => {
+                                        tf("Reminder {0}", &[&store::clock_time(at)])
+                                    }
+                                    (Some(at), Some(r)) => format!(
+                                        "{} · {}",
+                                        tf("Reminder {0}", &[&store::clock_time(at)]),
+                                        t(r.name())
+                                    ),
+                                    (None, _) => t("Date and time").to_string(),
                                 };
                                 ui.label(
                                     egui::RichText::new(summary)
@@ -969,6 +1009,7 @@ impl PopupUi {
                                     .inner;
                                 if clicked {
                                     chosen = Some(picked);
+                                    chosen_repeat = menu.repeat;
                                 }
                             }
                         }
@@ -983,7 +1024,7 @@ impl PopupUi {
                     .is_some_and(|p| !area.response.rect.contains(p) && !anchor.contains(p))
         });
         if let Some(at) = chosen {
-            out.push(UiAction::SetReminder(id, at));
+            out.push(UiAction::SetReminder(id, at, chosen_repeat));
             self.reminder_menu = None;
         } else if clicked_outside {
             self.reminder_menu = None;
@@ -2192,6 +2233,9 @@ impl PopupUi {
         }
         if let Some(at) = note.remind_at {
             sub.push(tf("Reminder {0}", &[&store::clock_time(at)]));
+            if let Some(r) = note.repeat {
+                sub.push(t(r.every.name()).to_string());
+            }
         }
         sub.push(store::relative_time(note.updated_at, now));
         let sub_color = if note.pinned || note.remind_at.is_some() {
@@ -2334,7 +2378,12 @@ impl PopupUi {
                     self.pending_delete = Some(PendingDelete::Note(*id));
                 }
                 Some((r, RowButton::Reminder)) => {
-                    self.reminder_menu = Some(ReminderMenu::new(note.id, *r, note.remind_at));
+                    self.reminder_menu = Some(ReminderMenu::new(
+                        note.id,
+                        *r,
+                        note.remind_at,
+                        note.repeat.map(|r| r.every),
+                    ));
                 }
                 Some((r, RowButton::Labels)) => {
                     self.label_menu = Some(LabelMenu {

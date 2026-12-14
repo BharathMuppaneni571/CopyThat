@@ -96,3 +96,7 @@ Source: `src/popup_ui.rs` (`list`, `empty_icon`, `welcome_card`). An empty list 
 ## NoteColorsAndLabels
 
 Source: `src/popup_ui.rs` (`note_row`, `label_menu_ui`, `label_chip`), `src/theme.rs` (`note_color`, `icon_tag`). Note colors are fixed mid tones (red, orange, yellow, green, blue, purple), a little brighter in dark mode, used only as an 8px dot before the title and as 18px swatches in the menu (selected: a 1.6px `ink` ring). Labels on a row are 17px pills, `surface` with a `border-strong` outline and 11.5px `text-muted` text, after the date, as many as fit. In the menu, labels are 24px chips: `ink` with `on-ink` text when on, outlined when off.
+
+## RepeatChips
+
+Source: `src/popup_ui.rs` (reminder menu, picker page). Under the hour and minute steppers, a muted "Repeat" caption and five wrapped chips (Once, Every day, Weekdays, Every week, Every month) in the same style as label chips: `ink` with `on-ink` text when picked, outlined otherwise. The summary line above Set adds the repeat after the time ("Reminder 2026-12-19 09:00 · Weekdays"), and the note row adds it after the reminder time.

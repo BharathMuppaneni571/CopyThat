@@ -284,5 +284,12 @@
   "No labels yet.": "还没有标签。",
   "New label": "新标签",
   "Add": "添加",
-  "A note can have up to {0} labels.": "一条笔记最多可以有 {0} 个标签。"
+  "A note can have up to {0} labels.": "一条笔记最多可以有 {0} 个标签。",
+  "Repeat": "重复",
+  "Once": "仅一次",
+  "Every day": "每天",
+  "Weekdays": "工作日",
+  "Every week": "每周",
+  "Every month": "每月",
+  "Repeats: {0}": "重复：{0}"
 }
