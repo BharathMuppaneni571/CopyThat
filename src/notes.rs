@@ -239,6 +239,10 @@ pub struct Note {
         skip_serializing_if = "Option::is_none"
     )]
     pub repeat: Option<Repeat>,
+    /// Archived notes stay out of the Notes and Pinned tabs; search still
+    /// finds them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
 }
 
 impl Note {
@@ -425,6 +429,7 @@ impl NoteStore {
                 color: None,
                 labels: Vec::new(),
                 repeat: None,
+                archived: false,
             };
             let id = note.id;
             self.notes.insert(0, note);
@@ -477,6 +482,7 @@ impl NoteStore {
                     color: None,
                     labels: Vec::new(),
                     repeat: None,
+                    archived: false,
                 },
             );
             self.touch();
@@ -501,10 +507,14 @@ impl NoteStore {
         self.notes.iter().flat_map(Note::image_files).collect()
     }
 
-    /// Returns the new pinned state.
+    /// Returns the new pinned state. Pinning an archived note brings it
+    /// back to the Notes tab.
     pub fn toggle_pin(&mut self, id: Uuid) -> Option<bool> {
         let note = self.notes.iter_mut().find(|n| n.id == id)?;
         note.pinned = !note.pinned;
+        if note.pinned {
+            note.archived = false;
+        }
         note.updated_at = Utc::now();
         let pinned = note.pinned;
         self.touch();
@@ -541,6 +551,23 @@ impl NoteStore {
             return false;
         };
         note.remind_at = Some(at);
+        self.touch();
+        true
+    }
+
+    /// Archive a note (which unpins it) or bring it back. The note keeps
+    /// its place, reminder, colour and labels.
+    pub fn set_archived(&mut self, id: Uuid, archived: bool) -> bool {
+        let Some(note) = self.notes.iter_mut().find(|n| n.id == id) else {
+            return false;
+        };
+        if note.archived == archived {
+            return false;
+        }
+        note.archived = archived;
+        if archived {
+            note.pinned = false;
+        }
         self.touch();
         true
     }
@@ -949,6 +976,36 @@ mod tests {
         let note = s.get(a).unwrap();
         assert_eq!(note.color, Some(NoteColor::Blue));
         assert_eq!(note.labels, ["Work", "home office"]);
+    }
+
+    #[test]
+    fn archived_notes_are_unpinned_kept_and_restored() {
+        let (dir, mut s) = store();
+        let SaveOutcome::Created(a) = s.save(None, "Old plan", "body") else {
+            panic!()
+        };
+        s.toggle_pin(a);
+        assert!(s.set_archived(a, true));
+        assert!(!s.set_archived(a, true));
+        let note = s.get(a).unwrap();
+        assert!(note.archived && !note.pinned);
+        // Search still finds it, and it survives a save and reload.
+        assert_eq!(filter_notes(&s.notes, "old plan").len(), 1);
+        s.save_now().unwrap();
+        let (loaded, _) = NoteStore::load(dir.path());
+        assert!(loaded.get(a).unwrap().archived);
+        // Pinning brings it back; so does unarchiving.
+        assert_eq!(s.toggle_pin(a), Some(true));
+        assert!(!s.get(a).unwrap().archived);
+        assert!(s.set_archived(a, true));
+        assert!(s.set_archived(a, false));
+        assert!(!s.get(a).unwrap().archived);
+        // A note that is not archived does not write the field at all.
+        assert!(
+            !serde_json::to_string(s.get(a).unwrap())
+                .unwrap()
+                .contains("archived")
+        );
     }
 
     #[test]

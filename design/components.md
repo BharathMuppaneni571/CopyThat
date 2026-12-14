@@ -100,3 +100,7 @@ Source: `src/popup_ui.rs` (`note_row`, `label_menu_ui`, `label_chip`), `src/them
 ## RepeatChips
 
 Source: `src/popup_ui.rs` (reminder menu, picker page). Under the hour and minute steppers, a muted "Repeat" caption and five wrapped chips (Once, Every day, Weekdays, Every week, Every month) in the same style as label chips: `ink` with `on-ink` text when picked, outlined otherwise. The summary line above Set adds the repeat after the time ("Reminder 2026-12-19 09:00 · Weekdays"), and the note row adds it after the reminder time.
+
+## ArchiveBar
+
+Source: `src/popup_ui.rs` (`archive_bar`), `src/theme.rs` (`icon_archive`). A 32px bar above the Notes list, shown only when there are archived notes or they are open, with a `border` line under it. Closed: a right-aligned "Archived (n)" link, 12.5px `text-muted` with a 14px archive icon, `card-hover` background and `text` color on hover. Open: a left chevron and "Archived notes" in 13px semibold `text`; the whole label is the back button. Note rows get a sixth hover button (archive box) between copy and pin, and an archived note's sub line starts with "Archived".

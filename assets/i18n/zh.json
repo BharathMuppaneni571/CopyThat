@@ -291,5 +291,14 @@
   "Weekdays": "工作日",
   "Every week": "每周",
   "Every month": "每月",
-  "Repeats: {0}": "重复：{0}"
+  "Repeats: {0}": "重复：{0}",
+  "Archive": "归档",
+  "Unarchive": "取消归档",
+  "Archived": "已归档",
+  "Archived notes": "已归档的笔记",
+  "Archived ({0})": "已归档 ({0})",
+  "No archived notes": "没有已归档的笔记",
+  "Archive a note to keep it out of the way.": "归档笔记，让它不再碍事。",
+  "Note archived": "笔记已归档",
+  "Note moved back to Notes": "笔记已移回笔记"
 }

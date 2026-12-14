@@ -291,5 +291,14 @@
   "Weekdays": "వారపు రోజులు",
   "Every week": "ప్రతి వారం",
   "Every month": "ప్రతి నెల",
-  "Repeats: {0}": "పునరావృతం: {0}"
+  "Repeats: {0}": "పునరావృతం: {0}",
+  "Archive": "ఆర్కైవ్ చేయి",
+  "Unarchive": "ఆర్కైవ్ నుండి తీసివేయి",
+  "Archived": "ఆర్కైవ్ చేయబడింది",
+  "Archived notes": "ఆర్కైవ్ చేసిన నోట్స్",
+  "Archived ({0})": "ఆర్కైవ్ ({0})",
+  "No archived notes": "ఆర్కైవ్ చేసిన నోట్స్ లేవు",
+  "Archive a note to keep it out of the way.": "నోట్‌ను పక్కన పెట్టడానికి దాన్ని ఆర్కైవ్ చేయండి.",
+  "Note archived": "నోట్ ఆర్కైవ్ అయింది",
+  "Note moved back to Notes": "నోట్ మళ్లీ నోట్స్‌లోకి తరలించబడింది"
 }

@@ -1048,6 +1048,23 @@ pub fn icon_tag(ui: &Ui, r: Rect, color: Color32) {
     ui.painter().circle_stroke(at(-3.2, -3.2), 1.4 * k, s);
 }
 
+/// Archive box: a lid over a box with a handle slot.
+pub fn icon_archive(ui: &Ui, r: Rect, color: Color32) {
+    let s = Stroke::new(1.4, color);
+    let k = r.width().min(r.height()) / 16.0;
+    let c = r.center();
+    let at = |x: f32, y: f32| c + vec2(x, y) * k;
+    let p = ui.painter();
+    let lid = [at(-7.5, -6.5), at(7.5, -6.5), at(7.5, -2.5), at(-7.5, -2.5)];
+    for i in 0..lid.len() {
+        p.line_segment([lid[i], lid[(i + 1) % lid.len()]], s);
+    }
+    p.line_segment([at(-6.0, -2.5), at(-6.0, 7.0)], s);
+    p.line_segment([at(-6.0, 7.0), at(6.0, 7.0)], s);
+    p.line_segment([at(6.0, 7.0), at(6.0, -2.5)], s);
+    p.line_segment([at(-2.0, 1.5), at(2.0, 1.5)], s);
+}
+
 /// Bell for reminders: a dome on a rim, with the clapper below.
 pub fn icon_bell(ui: &Ui, r: Rect, color: Color32) {
     let s = Stroke::new(1.4, color);

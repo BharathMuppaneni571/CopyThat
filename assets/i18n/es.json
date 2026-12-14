@@ -291,5 +291,14 @@
   "Weekdays": "Días laborables",
   "Every week": "Cada semana",
   "Every month": "Cada mes",
-  "Repeats: {0}": "Se repite: {0}"
+  "Repeats: {0}": "Se repite: {0}",
+  "Archive": "Archivar",
+  "Unarchive": "Desarchivar",
+  "Archived": "Archivada",
+  "Archived notes": "Notas archivadas",
+  "Archived ({0})": "Archivadas ({0})",
+  "No archived notes": "No hay notas archivadas",
+  "Archive a note to keep it out of the way.": "Archiva una nota para quitarla de en medio.",
+  "Note archived": "Nota archivada",
+  "Note moved back to Notes": "Nota devuelta a Notas"
 }

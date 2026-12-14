@@ -416,6 +416,8 @@ pub enum UiAction {
     SetNoteColor(Uuid, Option<NoteColor>),
     /// Replace a note's labels.
     SetNoteLabels(Uuid, Vec<String>),
+    /// Archive (true) or unarchive a note.
+    SetNoteArchived(Uuid, bool),
     Close,
     Settings(SettingsAction),
 }
@@ -491,10 +493,14 @@ pub struct PopupUi {
     status: Option<(String, Instant)>,
     select_id_after_refresh: Option<Uuid>,
     // Rows for the active tab (or the search), keyed by (history
-    // generation, notes generation, query, tab), plus every tab's count.
-    cache_key: Option<(u64, u64, String, Tab)>,
+    // generation, notes generation, query, tab, archived view), plus every
+    // tab's count.
+    cache_key: Option<(u64, u64, String, Tab, bool)>,
     cache: Vec<Row>,
     tab_counts: [usize; 3],
+    /// The Notes tab shows archived notes instead of the others.
+    show_archived: bool,
+    archived_count: usize,
     // Hover preview of a text row, and where it was drawn last frame.
     preview: Option<HoverPreview>,
     preview_rect: Option<egui::Rect>,
@@ -534,6 +540,8 @@ impl PopupUi {
             cache_key: None,
             cache: Vec::new(),
             tab_counts: [0; 3],
+            show_archived: false,
+            archived_count: 0,
             preview: None,
             preview_rect: None,
             thumbs: HashMap::new(),
@@ -559,6 +567,7 @@ impl PopupUi {
         self.quick_note = false;
         self.reminder_menu = None;
         self.label_menu = None;
+        self.show_archived = false;
         self.close_preview();
     }
 
@@ -602,6 +611,9 @@ impl PopupUi {
     /// Picking a tab while searching leaves the search for that tab.
     pub fn set_tab(&mut self, tab: Tab) {
         if self.tab != tab || self.searching() {
+            if self.tab != tab {
+                self.show_archived = false;
+            }
             self.tab = tab;
             self.query.clear();
             self.selected = 0;
@@ -620,13 +632,18 @@ impl PopupUi {
             notes.generation(),
             self.query.clone(),
             self.tab,
+            self.show_archived,
         );
         if self.cache_key.as_ref() == Some(&key) {
             return;
         }
         let entries = store::filter_indices(&store.entries, &self.query);
         let note_hits = notes::filter_notes(&notes.notes, &self.query);
-        let pinned_notes = note_hits.iter().filter(|&&i| notes.notes[i].pinned);
+        let archived = |i: usize| notes.notes[i].archived;
+        let pinned_notes = note_hits
+            .iter()
+            .filter(|&&i| notes.notes[i].pinned && !archived(i));
+        self.archived_count = notes.notes.iter().filter(|n| n.archived).count();
         let count = |tab: Tab| {
             entries
                 .iter()
@@ -636,8 +653,9 @@ impl PopupUi {
         self.tab_counts = [
             count(Tab::History),
             count(Tab::Pinned) + pinned_notes.clone().count(),
-            note_hits.len(),
+            note_hits.iter().filter(|&&i| !archived(i)).count(),
         ];
+        let show_archived = self.show_archived;
 
         let entry_rows = |tab: Option<Tab>| {
             entries
@@ -658,7 +676,11 @@ impl PopupUi {
                     .map(|&i| Row::Note(i))
                     .chain(entry_rows(Some(Tab::Pinned)))
                     .collect(),
-                Tab::Notes => note_hits.iter().map(|&i| Row::Note(i)).collect(),
+                Tab::Notes => note_hits
+                    .iter()
+                    .filter(|&&i| archived(i) == show_archived)
+                    .map(|&i| Row::Note(i))
+                    .collect(),
             }
         };
         self.cache_key = Some(key);
@@ -1852,6 +1874,12 @@ impl PopupUi {
 
     fn list(&mut self, ui: &mut egui::Ui, data: &PopupData<'_>, out: &mut Vec<UiAction>) {
         let store = data.store;
+        if self.tab == Tab::Notes
+            && !self.searching()
+            && (self.show_archived || self.archived_count > 0)
+        {
+            self.archive_bar(ui);
+        }
         let list_h = ui.available_height() - FOOTER_H;
         let list_rect =
             egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), list_h));
@@ -1873,6 +1901,11 @@ impl PopupUi {
                     theme::icon_search,
                     t("No matches"),
                     Some(t("Try a different search.")),
+                ),
+                Tab::Notes if self.show_archived => (
+                    theme::icon_archive,
+                    t("No archived notes"),
+                    Some(t("Archive a note to keep it out of the way.")),
                 ),
                 Tab::Notes => (
                     theme::icon_note,
@@ -2183,6 +2216,73 @@ impl PopupUi {
     /// ago". Clicking opens the note; the hover buttons pin, copy and
     /// delete it. Returns the row rect, whether it is hovered, and the
     /// action of a clicked button (opening is handled here).
+    /// Above the Notes list: a link to the archived notes, or, while they
+    /// are shown, a back arrow to the other notes.
+    fn archive_bar(&mut self, ui: &mut egui::Ui) {
+        const H: f32 = 32.0;
+        let c = theme::p();
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), H), Sense::hover());
+        let cy = rect.center().y;
+        let painter = ui.painter().clone();
+        let (button, label, color, font) = if self.show_archived {
+            let label = t("Archived notes").to_string();
+            let g = painter.layout_no_wrap(label.clone(), theme::semibold(13.0), c.text);
+            let r = egui::Rect::from_min_size(
+                pos2(rect.left() + PAD_X - 6.0, rect.top() + 4.0),
+                vec2(g.size().x + 34.0, H - 8.0),
+            );
+            (r, label, c.text, theme::semibold(13.0))
+        } else {
+            let label = tf("Archived ({0})", &[&self.archived_count]);
+            let g = painter.layout_no_wrap(label.clone(), theme::regular(12.5), c.text_muted);
+            let w = g.size().x + 36.0;
+            let r = egui::Rect::from_min_size(
+                pos2(rect.right() - PAD_X + 6.0 - w, rect.top() + 4.0),
+                vec2(w, H - 8.0),
+            );
+            (r, label, c.text_muted, theme::regular(12.5))
+        };
+        let resp = ui
+            .interact(
+                button,
+                egui::Id::unique("copythat-archive-bar"),
+                Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if resp.hovered() {
+            painter.rect_filled(button, CornerRadius::same(6), c.card_hover);
+        }
+        let color = if resp.hovered() { c.text } else { color };
+        let icon_x = button.left() + 15.0;
+        if self.show_archived {
+            chevron(&painter, pos2(icon_x, cy), -1, color);
+        } else {
+            let ir = egui::Rect::from_center_size(pos2(icon_x, cy), vec2(14.0, 14.0));
+            theme::icon_archive(ui, ir, color);
+        }
+        painter.text(
+            pos2(button.left() + 27.0, cy),
+            egui::Align2::LEFT_CENTER,
+            label,
+            font,
+            color,
+        );
+        painter.line_segment(
+            [
+                pos2(rect.left() + PAD_X, rect.bottom() - 0.5),
+                pos2(rect.right() - PAD_X, rect.bottom() - 0.5),
+            ],
+            Stroke::new(1.0, c.border),
+        );
+        if resp.clicked() {
+            self.show_archived = !self.show_archived;
+            self.selected = 0;
+            self.scroll_to_selected = true;
+            self.pending_delete = None;
+            self.close_preview();
+        }
+    }
+
     fn note_row(
         &mut self,
         ui: &mut egui::Ui,
@@ -2228,6 +2328,9 @@ impl PopupUi {
         let body_g = (!body.is_empty())
             .then(|| one_line(ui, body, theme::regular(13.5), c.text_muted, text_w));
         let mut sub = Vec::new();
+        if note.archived {
+            sub.push(t("Archived").to_string());
+        }
         if note.pinned {
             sub.push(t("Pinned").to_string());
         }
@@ -2312,13 +2415,13 @@ impl PopupUi {
                 Stroke::new(1.0, c.border),
             );
 
-            // Hover buttons, right to left: delete, copy, pin, reminder,
-            // color and labels (same
-            // scheme as history rows: painted here, hit-tested on click).
+            // Hover buttons, right to left: delete, copy, archive, pin,
+            // reminder, color and labels (same scheme as history rows:
+            // painted here, hit-tested on click).
             if resp.hovered() || selected {
                 let (size, gap) = (22.0, 4.0);
                 let cy = rect.center().y;
-                let bg_w = 5.0 * (size + gap) + 10.0;
+                let bg_w = 6.0 * (size + gap) + 10.0;
                 p.rect_filled(
                     egui::Rect::from_min_max(
                         pos2(rect.right() - PAD_X - bg_w, rect.top() + 1.0),
@@ -2333,7 +2436,12 @@ impl PopupUi {
                     .input(|i| i.pointer.hover_pos())
                     .filter(|_| !self.menu_open());
                 let pin_tip = if note.pinned { t("Unpin") } else { t("Pin") };
-                let items: [(theme::IconPainter, &str, RowButton); 5] = [
+                let archive_tip = if note.archived {
+                    t("Unarchive")
+                } else {
+                    t("Archive")
+                };
+                let items: [(theme::IconPainter, &str, RowButton); 6] = [
                     (
                         theme::icon_trash,
                         t("Delete"),
@@ -2343,6 +2451,11 @@ impl PopupUi {
                         theme::icon_copy,
                         t("Copy"),
                         RowButton::Act(UiAction::CopyNote(note.id)),
+                    ),
+                    (
+                        theme::icon_archive,
+                        archive_tip,
+                        RowButton::Act(UiAction::SetNoteArchived(note.id, !note.archived)),
                     ),
                     (
                         theme::icon_pin,

@@ -291,5 +291,14 @@
   "Weekdays": "અઠવાડિયાના દિવસો",
   "Every week": "દર અઠવાડિયે",
   "Every month": "દર મહિને",
-  "Repeats: {0}": "પુનરાવર્તન: {0}"
+  "Repeats: {0}": "પુનરાવર્તન: {0}",
+  "Archive": "આર્કાઇવ કરો",
+  "Unarchive": "આર્કાઇવમાંથી કાઢો",
+  "Archived": "આર્કાઇવ કરેલી",
+  "Archived notes": "આર્કાઇવ કરેલી નોંધો",
+  "Archived ({0})": "આર્કાઇવ ({0})",
+  "No archived notes": "કોઈ આર્કાઇવ કરેલી નોંધ નથી",
+  "Archive a note to keep it out of the way.": "નોંધને બાજુ પર રાખવા માટે તેને આર્કાઇવ કરો.",
+  "Note archived": "નોંધ આર્કાઇવ થઈ",
+  "Note moved back to Notes": "નોંધ પાછી નોંધોમાં મૂકી"
 }

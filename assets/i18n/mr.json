@@ -291,5 +291,14 @@
   "Weekdays": "आठवड्याचे दिवस",
   "Every week": "दर आठवड्याला",
   "Every month": "दर महिन्याला",
-  "Repeats: {0}": "पुनरावृत्ती: {0}"
+  "Repeats: {0}": "पुनरावृत्ती: {0}",
+  "Archive": "संग्रहित करा",
+  "Unarchive": "संग्रहातून काढा",
+  "Archived": "संग्रहित",
+  "Archived notes": "संग्रहित नोट्स",
+  "Archived ({0})": "संग्रहित ({0})",
+  "No archived notes": "संग्रहित नोट्स नाहीत",
+  "Archive a note to keep it out of the way.": "नोट बाजूला ठेवण्यासाठी तो संग्रहित करा.",
+  "Note archived": "नोट संग्रहित केला",
+  "Note moved back to Notes": "नोट पुन्हा नोट्समध्ये हलवला"
 }

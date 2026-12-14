@@ -769,6 +769,15 @@ impl CopyThatApp {
             UiAction::SetNoteLabels(id, labels) => {
                 self.notes.set_labels(id, &labels);
             }
+            UiAction::SetNoteArchived(id, archived) => {
+                if self.notes.set_archived(id, archived) {
+                    self.ui.set_status(if archived {
+                        t("Note archived")
+                    } else {
+                        t("Note moved back to Notes")
+                    });
+                }
+            }
             UiAction::Close => self.dismiss(ctx),
             UiAction::Settings(a) => self.apply_settings_action(ctx, a),
         }

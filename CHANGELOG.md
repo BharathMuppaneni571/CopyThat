@@ -44,6 +44,11 @@ Added
   desktop notification (needs libnotify 0.7.10 or newer; older versions
   keep the plain notification). macOS shows an alert with the two snooze
   buttons and Close; it closes by itself after 10 minutes.
+- Archive notes: a box button on a note row moves it out of Notes and
+  Pinned (archiving unpins it). "Archived (n)" above the Notes list opens
+  the archived notes, where the same button brings one back; pinning an
+  archived note also brings it back. Search still finds archived notes,
+  marked "Archived". Reminders, colors and labels are kept.
 
 ## v0.0.7 — Reminder dates, snooze and restart after update
 

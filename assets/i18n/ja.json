@@ -291,5 +291,14 @@
   "Weekdays": "平日",
   "Every week": "毎週",
   "Every month": "毎月",
-  "Repeats: {0}": "繰り返し: {0}"
+  "Repeats: {0}": "繰り返し: {0}",
+  "Archive": "アーカイブ",
+  "Unarchive": "アーカイブ解除",
+  "Archived": "アーカイブ済み",
+  "Archived notes": "アーカイブ済みのメモ",
+  "Archived ({0})": "アーカイブ済み ({0})",
+  "No archived notes": "アーカイブ済みのメモはありません",
+  "Archive a note to keep it out of the way.": "メモをアーカイブすると一覧から外れます。",
+  "Note archived": "メモをアーカイブしました",
+  "Note moved back to Notes": "メモをメモ一覧に戻しました"
 }

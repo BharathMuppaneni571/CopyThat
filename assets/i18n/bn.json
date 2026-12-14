@@ -291,5 +291,14 @@
   "Weekdays": "কর্মদিবস",
   "Every week": "প্রতি সপ্তাহে",
   "Every month": "প্রতি মাসে",
-  "Repeats: {0}": "পুনরাবৃত্তি: {0}"
+  "Repeats: {0}": "পুনরাবৃত্তি: {0}",
+  "Archive": "আর্কাইভ করুন",
+  "Unarchive": "আর্কাইভ থেকে সরান",
+  "Archived": "আর্কাইভ করা",
+  "Archived notes": "আর্কাইভ করা নোট",
+  "Archived ({0})": "আর্কাইভ করা ({0})",
+  "No archived notes": "কোনো আর্কাইভ করা নোট নেই",
+  "Archive a note to keep it out of the way.": "কোনো নোট সরিয়ে রাখতে আর্কাইভ করুন।",
+  "Note archived": "নোট আর্কাইভ করা হয়েছে",
+  "Note moved back to Notes": "নোট আবার নোটে ফেরানো হয়েছে"
 }
