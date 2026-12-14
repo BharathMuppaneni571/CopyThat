@@ -49,6 +49,11 @@ Added
   the archived notes, where the same button brings one back; pinning an
   archived note also brings it back. Search still finds archived notes,
   marked "Archived". Reminders, colors and labels are kept.
+- Paste as: right-click a text entry or a note, or press Shift+Enter on
+  the selected one, to paste it trimmed, on one line, in UPPERCASE or in
+  lowercase; a note can also be pasted as plain text, without its
+  formatting. Hover a choice to see the result. The stored item is not
+  changed. With auto-paste off the menu reads "Copy as".
 
 ## v0.0.7 — Reminder dates, snooze and restart after update
 

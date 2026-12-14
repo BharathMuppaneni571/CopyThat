@@ -16,6 +16,7 @@ pub mod images;
 pub mod notes;
 pub mod ocr;
 pub mod paste;
+pub mod paste_as;
 pub mod popup_ui;
 pub mod settings;
 pub mod store;

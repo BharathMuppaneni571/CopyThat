@@ -300,5 +300,14 @@
   "No archived notes": "没有已归档的笔记",
   "Archive a note to keep it out of the way.": "归档笔记，让它不再碍事。",
   "Note archived": "笔记已归档",
-  "Note moved back to Notes": "笔记已移回笔记"
+  "Note moved back to Notes": "笔记已移回笔记",
+  "Paste as": "粘贴为",
+  "Copy as": "复制为",
+  "Plain text": "纯文本",
+  "Trimmed": "去除多余空格",
+  "One line": "合并为一行",
+  "UPPERCASE": "大写",
+  "lowercase": "小写",
+  "Nothing to paste": "没有可粘贴的内容",
+  "Shift+Enter paste as": "Shift+Enter 粘贴为"
 }

@@ -300,5 +300,14 @@
   "No archived notes": "ആർക്കൈവ് ചെയ്ത കുറിപ്പുകളില്ല",
   "Archive a note to keep it out of the way.": "ഒരു കുറിപ്പ് മാറ്റിവെക്കാൻ അത് ആർക്കൈവ് ചെയ്യുക.",
   "Note archived": "കുറിപ്പ് ആർക്കൈവ് ചെയ്തു",
-  "Note moved back to Notes": "കുറിപ്പ് വീണ്ടും കുറിപ്പുകളിലേക്ക് മാറ്റി"
+  "Note moved back to Notes": "കുറിപ്പ് വീണ്ടും കുറിപ്പുകളിലേക്ക് മാറ്റി",
+  "Paste as": "ഇങ്ങനെ ഒട്ടിക്കുക",
+  "Copy as": "ഇങ്ങനെ പകർത്തുക",
+  "Plain text": "പ്ലെയിൻ ടെക്സ്റ്റ്",
+  "Trimmed": "അധിക സ്പേസ് ഇല്ലാതെ",
+  "One line": "ഒറ്റ വരിയിൽ",
+  "UPPERCASE": "വലിയക്ഷരം (UPPERCASE)",
+  "lowercase": "ചെറിയക്ഷരം (lowercase)",
+  "Nothing to paste": "ഒട്ടിക്കാൻ ഒന്നുമില്ല",
+  "Shift+Enter paste as": "Shift+Enter ഇങ്ങനെ ഒട്ടിക്കുക"
 }

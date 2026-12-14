@@ -300,5 +300,14 @@
   "No archived notes": "Keine archivierten Notizen",
   "Archive a note to keep it out of the way.": "Archiviere eine Notiz, um sie aus dem Weg zu räumen.",
   "Note archived": "Notiz archiviert",
-  "Note moved back to Notes": "Notiz zurück in Notizen"
+  "Note moved back to Notes": "Notiz zurück in Notizen",
+  "Paste as": "Einfügen als",
+  "Copy as": "Kopieren als",
+  "Plain text": "Nur Text",
+  "Trimmed": "Ohne überzählige Leerzeichen",
+  "One line": "In einer Zeile",
+  "UPPERCASE": "GROSSBUCHSTABEN",
+  "lowercase": "kleinbuchstaben",
+  "Nothing to paste": "Nichts zum Einfügen",
+  "Shift+Enter paste as": "Umschalt+Eingabe einfügen als"
 }

@@ -300,5 +300,14 @@
   "No archived notes": "કોઈ આર્કાઇવ કરેલી નોંધ નથી",
   "Archive a note to keep it out of the way.": "નોંધને બાજુ પર રાખવા માટે તેને આર્કાઇવ કરો.",
   "Note archived": "નોંધ આર્કાઇવ થઈ",
-  "Note moved back to Notes": "નોંધ પાછી નોંધોમાં મૂકી"
+  "Note moved back to Notes": "નોંધ પાછી નોંધોમાં મૂકી",
+  "Paste as": "આ રીતે પેસ્ટ કરો",
+  "Copy as": "આ રીતે કૉપિ કરો",
+  "Plain text": "સાદું લખાણ",
+  "Trimmed": "વધારાની જગ્યા વગર",
+  "One line": "એક લીટીમાં",
+  "UPPERCASE": "મોટા અક્ષરો (UPPERCASE)",
+  "lowercase": "નાના અક્ષરો (lowercase)",
+  "Nothing to paste": "પેસ્ટ કરવા માટે કંઈ નથી",
+  "Shift+Enter paste as": "Shift+Enter આ રીતે પેસ્ટ"
 }

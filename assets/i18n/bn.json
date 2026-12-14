@@ -300,5 +300,14 @@
   "No archived notes": "কোনো আর্কাইভ করা নোট নেই",
   "Archive a note to keep it out of the way.": "কোনো নোট সরিয়ে রাখতে আর্কাইভ করুন।",
   "Note archived": "নোট আর্কাইভ করা হয়েছে",
-  "Note moved back to Notes": "নোট আবার নোটে ফেরানো হয়েছে"
+  "Note moved back to Notes": "নোট আবার নোটে ফেরানো হয়েছে",
+  "Paste as": "এভাবে পেস্ট করুন",
+  "Copy as": "এভাবে কপি করুন",
+  "Plain text": "সাধারণ টেক্সট",
+  "Trimmed": "বাড়তি স্পেস ছাড়া",
+  "One line": "এক লাইনে",
+  "UPPERCASE": "বড় হাতের অক্ষর (UPPERCASE)",
+  "lowercase": "ছোট হাতের অক্ষর (lowercase)",
+  "Nothing to paste": "পেস্ট করার কিছু নেই",
+  "Shift+Enter paste as": "Shift+Enter এভাবে পেস্ট"
 }

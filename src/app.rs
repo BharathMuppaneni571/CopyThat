@@ -769,6 +769,7 @@ impl CopyThatApp {
             UiAction::SetNoteLabels(id, labels) => {
                 self.notes.set_labels(id, &labels);
             }
+            UiAction::PasteAs(target, how) => self.paste_as(ctx, target, how),
             UiAction::SetNoteArchived(id, archived) => {
                 if self.notes.set_archived(id, archived) {
                     self.ui.set_status(if archived {
@@ -892,6 +893,40 @@ impl CopyThatApp {
     }
 
     /// Put a note's text on the clipboard, then close (and auto-paste).
+    /// Put a text entry or note on the clipboard changed as picked (as plain
+    /// text), then paste or close like choosing it. What is stored stays
+    /// as it was.
+    fn paste_as(
+        &mut self,
+        ctx: &egui::Context,
+        target: crate::popup_ui::PasteTarget,
+        how: crate::paste_as::PasteAs,
+    ) {
+        use crate::popup_ui::PasteTarget;
+        let text = match target {
+            PasteTarget::Entry(id) => self
+                .store
+                .get(id)
+                .filter(|e| e.kind == EntryKind::Text)
+                .map(|e| e.text.clone()),
+            PasteTarget::Note(id) => self.notes.get(id).map(|n| n.text.clone()),
+        };
+        let Some(text) = text else {
+            return;
+        };
+        let text = how.apply(&text);
+        if text.is_empty() {
+            self.ui.set_status(t("Nothing to paste"));
+            return;
+        }
+        if let Err(e) = clipboard::write_text(&self.shared, &text) {
+            self.ui
+                .set_status(tf("Could not copy to the clipboard: {0}", &[&e]));
+            return;
+        }
+        self.paste_or_close(ctx);
+    }
+
     fn copy_note(&mut self, ctx: &egui::Context, id: Uuid) {
         let Some(note) = self.notes.get(id) else {
             return;
@@ -1463,6 +1498,7 @@ impl eframe::App for CopyThatApp {
                     popup_hotkey,
                     system_language: crate::i18n::detect(&self.system_languages),
                     ocr_pending: &self.ocr_pending,
+                    auto_paste: self.store.settings.auto_paste,
                 };
                 self.ui.show(ui, &data)
             })

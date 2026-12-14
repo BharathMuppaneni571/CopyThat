@@ -300,5 +300,14 @@
   "No archived notes": "Nenhuma nota arquivada",
   "Archive a note to keep it out of the way.": "Arquive uma nota para tirá-la do caminho.",
   "Note archived": "Nota arquivada",
-  "Note moved back to Notes": "Nota devolvida para Notas"
+  "Note moved back to Notes": "Nota devolvida para Notas",
+  "Paste as": "Colar como",
+  "Copy as": "Copiar como",
+  "Plain text": "Texto simples",
+  "Trimmed": "Sem espaços sobrando",
+  "One line": "Em uma linha",
+  "UPPERCASE": "MAIÚSCULAS",
+  "lowercase": "minúsculas",
+  "Nothing to paste": "Nada para colar",
+  "Shift+Enter paste as": "Shift+Enter colar como"
 }

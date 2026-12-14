@@ -18,6 +18,7 @@ use crate::about::About;
 use crate::i18n::{t, tf};
 use crate::images;
 use crate::notes::{self, Note, NoteColor, NoteStore, RepeatEvery};
+use crate::paste_as::PasteAs;
 use crate::settings::{CaptureMode, PanelData, SettingsAction, SettingsPanel};
 use crate::store::{self, Entry, EntryKind, Store};
 use crate::theme;
@@ -112,6 +113,22 @@ enum ReminderPage {
     Presets,
     /// A month calendar and the time of day.
     Picker,
+}
+
+/// What a "Paste as" choice applies to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasteTarget {
+    Entry(Uuid),
+    Note(Uuid),
+}
+
+/// The open "Paste as" menu of a text entry or note.
+struct PasteMenu {
+    target: PasteTarget,
+    /// The row (from the keyboard) or the pointer (zero size, from a right
+    /// click) it opened from.
+    anchor: egui::Rect,
+    shown_at: Option<f64>,
 }
 
 /// The open reminder menu of one note.
@@ -418,6 +435,8 @@ pub enum UiAction {
     SetNoteLabels(Uuid, Vec<String>),
     /// Archive (true) or unarchive a note.
     SetNoteArchived(Uuid, bool),
+    /// Paste (or copy) a text entry or note changed as picked.
+    PasteAs(PasteTarget, PasteAs),
     Close,
     Settings(SettingsAction),
 }
@@ -433,6 +452,9 @@ pub struct PopupData<'a> {
     pub system_language: crate::i18n::Lang,
     /// Entry IDs that are currently being processed by background OCR.
     pub ocr_pending: &'a std::collections::HashSet<uuid::Uuid>,
+    /// Choosing an item pastes it into the previous app (else it is only
+    /// copied).
+    pub auto_paste: bool,
 }
 
 /// The row whose hover preview is shown (or about to be, after the delay).
@@ -488,6 +510,10 @@ pub struct PopupUi {
     reminder_menu: Option<ReminderMenu>,
     /// The color and labels menu of a note.
     label_menu: Option<LabelMenu>,
+    /// The "Paste as" menu of a text entry or note.
+    paste_menu: Option<PasteMenu>,
+    /// The selected row's rectangle last frame (the keyboard's anchor).
+    selected_rect: Option<egui::Rect>,
     scroll_to_selected: bool,
     pending_delete: Option<PendingDelete>,
     status: Option<(String, Instant)>,
@@ -533,6 +559,8 @@ impl PopupUi {
             quick_note: false,
             reminder_menu: None,
             label_menu: None,
+            paste_menu: None,
+            selected_rect: None,
             scroll_to_selected: false,
             pending_delete: None,
             status: None,
@@ -567,6 +595,7 @@ impl PopupUi {
         self.quick_note = false;
         self.reminder_menu = None;
         self.label_menu = None;
+        self.paste_menu = None;
         self.show_archived = false;
         self.close_preview();
     }
@@ -598,9 +627,9 @@ impl PopupUi {
 
     /// A search looks through every tab at once (grouped by section) instead
     /// of only the active one.
-    /// A note's reminder or label menu is open.
+    /// A note's reminder or label menu, or a "Paste as" menu, is open.
     fn menu_open(&self) -> bool {
-        self.reminder_menu.is_some() || self.label_menu.is_some()
+        self.reminder_menu.is_some() || self.label_menu.is_some() || self.paste_menu.is_some()
     }
 
     fn searching(&self) -> bool {
@@ -800,9 +829,11 @@ impl PopupUi {
         if self.view == View::List {
             self.reminder_menu_ui(&ctx, &mut actions);
             self.label_menu_ui(&ctx, data, &mut actions);
+            self.paste_menu_ui(&ctx, data, &mut actions);
         } else {
             self.reminder_menu = None;
             self.label_menu = None;
+            self.paste_menu = None;
         }
         self.about.show(&ctx);
         actions
@@ -1246,6 +1277,118 @@ impl PopupUi {
         }
     }
 
+    fn open_paste_menu(&mut self, target: PasteTarget, anchor: egui::Rect) {
+        self.reminder_menu = None;
+        self.label_menu = None;
+        self.close_preview();
+        self.paste_menu = Some(PasteMenu {
+            target,
+            anchor,
+            shown_at: None,
+        });
+    }
+
+    /// "Paste as" (or "Copy as" when auto-paste is off): the text entry or
+    /// note changed one way, at the pointer or under the selected row.
+    fn paste_menu_ui(
+        &mut self,
+        ctx: &egui::Context,
+        data: &PopupData<'_>,
+        out: &mut Vec<UiAction>,
+    ) {
+        let Some(menu) = &mut self.paste_menu else {
+            return;
+        };
+        let (text, choices): (&str, &[PasteAs]) = match menu.target {
+            PasteTarget::Entry(id) => match data.store.get(id) {
+                Some(e) if e.kind == EntryKind::Text => (&e.text, &PasteAs::FOR_TEXT),
+                _ => {
+                    self.paste_menu = None;
+                    return;
+                }
+            },
+            PasteTarget::Note(id) => match data.notes.get(id) {
+                Some(n) => (&n.text, &PasteAs::FOR_NOTES),
+                None => {
+                    self.paste_menu = None;
+                    return;
+                }
+            },
+        };
+        let c = theme::p();
+        let w: f32 = 200.0;
+        let now = ctx.input(|i| i.time);
+        let since = *menu.shown_at.get_or_insert(now);
+        let e = theme::ease_since(ctx, since, theme::MOTION_SECS);
+        // From a right click the menu opens at the pointer; from the
+        // keyboard it opens under the row, at its right edge.
+        let pos = if menu.anchor.width() == 0.0 {
+            pos2(menu.anchor.left() + 2.0, menu.anchor.top() + 2.0)
+        } else {
+            pos2(menu.anchor.right() - PAD_X - w, menu.anchor.bottom() + 4.0)
+        };
+        let mut chosen = None;
+        let area = egui::Area::new(egui::Id::unique("copythat-paste-menu"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos - vec2(0.0, 6.0 * (1.0 - e)))
+            .constrain(true)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                ui.multiply_opacity(e);
+                egui::Frame::new()
+                    .fill(c.surface)
+                    .stroke(Stroke::new(1.0, c.border_strong))
+                    .corner_radius(CornerRadius::same(theme::panel_radius()))
+                    .inner_margin(egui::Margin::same(8))
+                    .shadow(theme::shadow(&c))
+                    .show(ui, |ui| {
+                        ui.set_width(w - 16.0);
+                        let title = if data.auto_paste {
+                            t("Paste as")
+                        } else {
+                            t("Copy as")
+                        };
+                        ui.label(
+                            RichText::new(title)
+                                .font(theme::semibold(13.5))
+                                .color(c.text),
+                        );
+                        ui.add_space(2.0);
+                        for &how in choices {
+                            // The tooltip shows the start of the result.
+                            let preview = store::truncate_chars(&how.apply(text), 120);
+                            let clicked = ui
+                                .add(
+                                    theme::secondary_button(t(how.name()))
+                                        .min_size(vec2(ui.available_width(), 28.0)),
+                                )
+                                .on_hover_text(preview)
+                                .clicked();
+                            if clicked {
+                                chosen = Some(how);
+                            }
+                        }
+                    });
+            });
+        let target = menu.target;
+        if let Some(how) = chosen {
+            out.push(UiAction::PasteAs(target, how));
+            self.paste_menu = None;
+            return;
+        }
+        // Not on the frame it opened: that click is the one that opened it.
+        let clicked_outside = now > since
+            && ctx.input(|i| {
+                i.pointer.any_click()
+                    && i.pointer
+                        .interact_pos()
+                        .is_some_and(|p| !area.response.rect.contains(p))
+            });
+        if clicked_outside {
+            self.paste_menu = None;
+        }
+    }
+
     // ---------------------------------------------------------- keyboard
 
     /// List keys are consumed before widgets see them, so the search box
@@ -1261,6 +1404,7 @@ impl PopupUi {
             if esc {
                 self.reminder_menu = None;
                 self.label_menu = None;
+                self.paste_menu = None;
             }
             return;
         }
@@ -1314,6 +1458,8 @@ impl PopupUi {
             return;
         }
         let len = self.cache.len();
+        // Shift+Enter is taken first, so plain Enter does not also match it.
+        let paste_as = ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Enter));
         let (down, up, enter, pin, delete, edit, to_note) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
@@ -1332,6 +1478,19 @@ impl PopupUi {
         if up {
             self.selected = self.selected.saturating_sub(1);
             self.scroll_to_selected = true;
+        }
+        if paste_as && let Some(anchor) = self.selected_rect {
+            let target = match self.selected_row() {
+                Some(Row::Entry(i)) if data.store.entries[i].kind == EntryKind::Text => {
+                    Some(PasteTarget::Entry(data.store.entries[i].id))
+                }
+                Some(Row::Note(i)) => Some(PasteTarget::Note(data.notes.notes[i].id)),
+                _ => None,
+            };
+            if let Some(target) = target {
+                self.open_paste_menu(target, anchor);
+            }
+            return;
         }
         match self.selected_row() {
             Some(Row::Entry(i)) => {
@@ -1691,7 +1850,12 @@ impl PopupUi {
             ),
             View::Settings => (vec![("Esc".into(), "Back")], "Esc back to the list"),
         };
-        let all = t(all)
+        let all = if self.view == View::List {
+            format!("{} · {}", t(all), t("Shift+Enter paste as"))
+        } else {
+            t(all).to_string()
+        };
+        let all = all
             .replace("Ctrl+", &command_key(""))
             .replace("{0}", &data.popup_hotkey);
         // The footer strip is also a drag handle for moving the window.
@@ -2178,6 +2342,17 @@ impl PopupUi {
                         resp.scroll_to_me(None);
                     }
                     let row_clicked = resp.clicked();
+                    if selected {
+                        self.selected_rect = Some(rect);
+                    }
+                    if resp.secondary_clicked() && entry.kind == EntryKind::Text {
+                        self.selected = row;
+                        let at = resp.interact_pointer_pos().unwrap_or(rect.center());
+                        self.open_paste_menu(
+                            PasteTarget::Entry(entry.id),
+                            egui::Rect::from_min_size(at, egui::Vec2::ZERO),
+                        );
+                    }
                     // Remember the hovered text row for the hover preview
                     // (drawn after the list, attached to this row).
                     if resp.hovered() && entry.kind == EntryKind::Text {
@@ -2212,10 +2387,6 @@ impl PopupUi {
         self.hover_preview(ui, data, hovered_row, list_rect);
     }
 
-    /// One note row: title, first line of the body, and "Pinned · 2 min
-    /// ago". Clicking opens the note; the hover buttons pin, copy and
-    /// delete it. Returns the row rect, whether it is hovered, and the
-    /// action of a clicked button (opening is handled here).
     /// Above the Notes list: a link to the archived notes, or, while they
     /// are shown, a back arrow to the other notes.
     fn archive_bar(&mut self, ui: &mut egui::Ui) {
@@ -2283,6 +2454,11 @@ impl PopupUi {
         }
     }
 
+    /// One note row: title, first line of the body, and "Pinned · 2 min
+    /// ago". Clicking opens the note; the hover buttons pin, copy,
+    /// archive and delete it; a right click opens "Paste as". Returns the
+    /// row rect, whether it is hovered, and the action of a clicked button
+    /// (opening is handled here).
     fn note_row(
         &mut self,
         ui: &mut egui::Ui,
@@ -2481,6 +2657,17 @@ impl PopupUi {
         }
         if selected && scroll_to {
             resp.scroll_to_me(None);
+        }
+        if selected {
+            self.selected_rect = Some(rect);
+        }
+        if resp.secondary_clicked() {
+            self.selected = row;
+            let at = resp.interact_pointer_pos().unwrap_or(rect.center());
+            self.open_paste_menu(
+                PasteTarget::Note(note.id),
+                egui::Rect::from_min_size(at, egui::Vec2::ZERO),
+            );
         }
         let mut action = None;
         if resp.clicked() {

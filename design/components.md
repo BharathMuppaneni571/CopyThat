@@ -104,3 +104,7 @@ Source: `src/popup_ui.rs` (reminder menu, picker page). Under the hour and minut
 ## ArchiveBar
 
 Source: `src/popup_ui.rs` (`archive_bar`), `src/theme.rs` (`icon_archive`). A 32px bar above the Notes list, shown only when there are archived notes or they are open, with a `border` line under it. Closed: a right-aligned "Archived (n)" link, 12.5px `text-muted` with a 14px archive icon, `card-hover` background and `text` color on hover. Open: a left chevron and "Archived notes" in 13px semibold `text`; the whole label is the back button. Note rows get a sixth hover button (archive box) between copy and pin, and an archived note's sub line starts with "Archived".
+
+## PasteAsMenu
+
+Source: `src/popup_ui.rs` (`paste_menu_ui`). A 200px menu in the same frame as the reminder menu (`surface`, `border-strong`, `radius-panel`, shadow, 8px padding, the same fade and 6px drop). It opens at the pointer after a right click, or under the selected row at its right edge after Shift+Enter. A 13.5px semibold title ("Paste as", or "Copy as" when auto-paste is off), then one full-width secondary button per choice, 28px high; each button's tooltip shows the start of the result.

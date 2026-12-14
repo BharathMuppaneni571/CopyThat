@@ -300,5 +300,14 @@
   "No archived notes": "संग्रहित नोट्स नाहीत",
   "Archive a note to keep it out of the way.": "नोट बाजूला ठेवण्यासाठी तो संग्रहित करा.",
   "Note archived": "नोट संग्रहित केला",
-  "Note moved back to Notes": "नोट पुन्हा नोट्समध्ये हलवला"
+  "Note moved back to Notes": "नोट पुन्हा नोट्समध्ये हलवला",
+  "Paste as": "या स्वरूपात पेस्ट करा",
+  "Copy as": "या स्वरूपात कॉपी करा",
+  "Plain text": "साधा मजकूर",
+  "Trimmed": "अतिरिक्त स्पेस काढून",
+  "One line": "एका ओळीत",
+  "UPPERCASE": "मोठी अक्षरे (UPPERCASE)",
+  "lowercase": "लहान अक्षरे (lowercase)",
+  "Nothing to paste": "पेस्ट करण्यासाठी काही नाही",
+  "Shift+Enter paste as": "Shift+Enter या स्वरूपात पेस्ट"
 }

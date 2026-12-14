@@ -300,5 +300,14 @@
   "No archived notes": "アーカイブ済みのメモはありません",
   "Archive a note to keep it out of the way.": "メモをアーカイブすると一覧から外れます。",
   "Note archived": "メモをアーカイブしました",
-  "Note moved back to Notes": "メモをメモ一覧に戻しました"
+  "Note moved back to Notes": "メモをメモ一覧に戻しました",
+  "Paste as": "形式を選んで貼り付け",
+  "Copy as": "形式を選んでコピー",
+  "Plain text": "プレーンテキスト",
+  "Trimmed": "余分な空白なし",
+  "One line": "1行にまとめる",
+  "UPPERCASE": "大文字",
+  "lowercase": "小文字",
+  "Nothing to paste": "貼り付ける内容がありません",
+  "Shift+Enter paste as": "Shift+Enter 形式を選んで貼り付け"
 }

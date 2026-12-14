@@ -300,5 +300,14 @@
   "No archived notes": "ಆರ್ಕೈವ್ ಮಾಡಿದ ಟಿಪ್ಪಣಿಗಳಿಲ್ಲ",
   "Archive a note to keep it out of the way.": "ಟಿಪ್ಪಣಿಯನ್ನು ಬದಿಗಿಡಲು ಅದನ್ನು ಆರ್ಕೈವ್ ಮಾಡಿ.",
   "Note archived": "ಟಿಪ್ಪಣಿ ಆರ್ಕೈವ್ ಆಯಿತು",
-  "Note moved back to Notes": "ಟಿಪ್ಪಣಿಯನ್ನು ಮತ್ತೆ ಟಿಪ್ಪಣಿಗಳಿಗೆ ಸರಿಸಲಾಗಿದೆ"
+  "Note moved back to Notes": "ಟಿಪ್ಪಣಿಯನ್ನು ಮತ್ತೆ ಟಿಪ್ಪಣಿಗಳಿಗೆ ಸರಿಸಲಾಗಿದೆ",
+  "Paste as": "ಹೀಗೆ ಅಂಟಿಸಿ",
+  "Copy as": "ಹೀಗೆ ನಕಲಿಸಿ",
+  "Plain text": "ಸಾದಾ ಪಠ್ಯ",
+  "Trimmed": "ಹೆಚ್ಚುವರಿ ಸ್ಪೇಸ್ ಇಲ್ಲದೆ",
+  "One line": "ಒಂದೇ ಸಾಲಿನಲ್ಲಿ",
+  "UPPERCASE": "ದೊಡ್ಡಕ್ಷರಗಳು (UPPERCASE)",
+  "lowercase": "ಸಣ್ಣಕ್ಷರಗಳು (lowercase)",
+  "Nothing to paste": "ಅಂಟಿಸಲು ಏನೂ ಇಲ್ಲ",
+  "Shift+Enter paste as": "Shift+Enter ಹೀಗೆ ಅಂಟಿಸಿ"
 }

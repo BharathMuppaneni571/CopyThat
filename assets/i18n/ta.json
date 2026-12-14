@@ -300,5 +300,14 @@
   "No archived notes": "காப்பகப்படுத்திய குறிப்புகள் இல்லை",
   "Archive a note to keep it out of the way.": "ஒரு குறிப்பை ஒதுக்கி வைக்க அதைக் காப்பகப்படுத்துங்கள்.",
   "Note archived": "குறிப்பு காப்பகப்படுத்தப்பட்டது",
-  "Note moved back to Notes": "குறிப்பு மீண்டும் குறிப்புகளுக்கு நகர்த்தப்பட்டது"
+  "Note moved back to Notes": "குறிப்பு மீண்டும் குறிப்புகளுக்கு நகர்த்தப்பட்டது",
+  "Paste as": "இவ்வாறு ஒட்டு",
+  "Copy as": "இவ்வாறு நகலெடு",
+  "Plain text": "வெற்று உரை",
+  "Trimmed": "கூடுதல் இடைவெளி இல்லாமல்",
+  "One line": "ஒரே வரியில்",
+  "UPPERCASE": "பெரிய எழுத்துகள் (UPPERCASE)",
+  "lowercase": "சிறிய எழுத்துகள் (lowercase)",
+  "Nothing to paste": "ஒட்ட எதுவும் இல்லை",
+  "Shift+Enter paste as": "Shift+Enter இவ்வாறு ஒட்டு"
 }
