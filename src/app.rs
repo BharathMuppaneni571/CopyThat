@@ -795,19 +795,31 @@ impl CopyThatApp {
         for note in self.notes.take_due(now) {
             let title = note.display_title().unwrap_or(t("Untitled note"));
             tracing::info!("reminder for note {}", note.id);
-            #[cfg(target_os = "windows")]
             let toast = {
                 let (tx, ctx, id) = (self.events_tx.clone(), ctx.clone(), note.id);
                 let snooze = [5, 10].map(|m| (m, tf("Snooze {0} min", &[&m])));
-                crate::platform::reminder_toast(t("Reminder"), title, &snooze, move |minutes| {
+                let on_snooze = move |minutes| {
                     let _ = tx.send(AppEvent::Snooze { id, minutes });
                     ctx.request_repaint();
-                })
-                .inspect_err(|e| tracing::warn!("reminder toast failed: {e}"))
-                .is_ok()
+                };
+                // macOS shows an alert, which needs a button that just closes it.
+                #[cfg(target_os = "macos")]
+                let result = crate::platform::reminder_toast(
+                    t("Reminder"),
+                    title,
+                    t("Close"),
+                    &snooze,
+                    on_snooze,
+                );
+                #[cfg(not(target_os = "macos"))]
+                let result =
+                    crate::platform::reminder_toast(t("Reminder"), title, &snooze, on_snooze);
+                result
+                    .inspect_err(|e| {
+                        tracing::warn!("reminder notification with snooze failed: {e}")
+                    })
+                    .is_ok()
             };
-            #[cfg(not(target_os = "windows"))]
-            let toast = false; // shortcut: no Snooze buttons off Windows; add via the OS notification APIs if needed
             let shown = toast
                 || self
                     .tray

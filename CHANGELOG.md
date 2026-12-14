@@ -39,6 +39,11 @@ Added
   is due it moves on to the next time; a monthly one on the 31st falls on
   the last day of shorter months. The row shows the repeat after the time,
   and Snooze keeps it. A preset or the timer sets a one-time reminder.
+- Snooze on macOS and Linux: a due reminder offers "Snooze 5 min" and
+  "Snooze 10 min", like on Windows. Linux shows them as buttons on the
+  desktop notification (needs libnotify 0.7.10 or newer; older versions
+  keep the plain notification). macOS shows an alert with the two snooze
+  buttons and Close; it closes by itself after 10 minutes.
 
 ## v0.0.7 — Reminder dates, snooze and restart after update
 

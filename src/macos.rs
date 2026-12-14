@@ -114,6 +114,52 @@ pub fn tray_notify(_tray_window: isize, title: &str, text: &str) -> bool {
     )
 }
 
+/// A reminder alert with one button per `(minutes, label)` in `snooze` and
+/// `done` as the default button (an alert takes at most three buttons, so
+/// only the first two snooze choices are used). The alert waits on its own
+/// thread and closes by itself after 10 minutes; a click on a snooze button
+/// runs `on_snooze` on that thread. Strings go in as `argv`.
+pub fn reminder_toast(
+    title: &str,
+    text: &str,
+    done: &str,
+    snooze: &[(u32, String)],
+    on_snooze: impl Fn(u32) + Send + 'static,
+) -> Result<(), String> {
+    let snooze: Vec<(u32, String)> = snooze.iter().take(2).cloned().collect();
+    let mut cmd = Command::new("osascript");
+    for line in [
+        "on run argv",
+        "set btns to {}",
+        "repeat with i from 4 to count of argv",
+        "set end of btns to item i of argv",
+        "end repeat",
+        "set end of btns to item 3 of argv",
+        "set r to display alert (item 1 of argv) message (item 2 of argv) buttons btns default button (item 3 of argv) giving up after 600",
+        "return button returned of r",
+        "end run",
+    ] {
+        cmd.args(["-e", line]);
+    }
+    cmd.args([title, text, done]);
+    cmd.args(snooze.iter().map(|(_, label)| label.as_str()));
+    cmd.stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    std::thread::Builder::new()
+        .name("reminder-alert".into())
+        .spawn(move || match cmd.output() {
+            Ok(out) => {
+                let clicked = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if let Some((minutes, _)) = snooze.iter().find(|(_, label)| *label == clicked) {
+                    on_snooze(*minutes);
+                }
+            }
+            Err(e) => tracing::warn!("osascript failed: {e}"),
+        })
+        .map(|_| ())
+        .map_err(|e| format!("could not start the alert thread: {e}"))
+}
+
 pub fn error_box(title: &str, text: &str) {
     let shown = osascript(
         &[

@@ -103,6 +103,55 @@ pub fn tray_notify(_tray_window: isize, _title: &str, _text: &str) -> bool {
     }
 }
 
+/// True when the installed `notify-send` takes `--action` (libnotify 0.7.10
+/// or newer). Asked once; older versions only show plain notifications.
+fn notify_send_has_actions() -> bool {
+    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAS.get_or_init(|| {
+        Command::new("notify-send")
+            .arg("--help")
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("--action"))
+    })
+}
+
+/// A reminder notification with one button per `(minutes, label)` in
+/// `snooze`. `notify-send` waits on its own thread until the notification is
+/// answered or dismissed, and prints the key of the clicked button;
+/// `on_snooze` then runs on that thread. Err when `notify-send` has no
+/// buttons (use `tray_notify` then).
+pub fn reminder_toast(
+    title: &str,
+    text: &str,
+    snooze: &[(u32, String)],
+    on_snooze: impl Fn(u32) + Send + 'static,
+) -> Result<(), String> {
+    if !notify_send_has_actions() {
+        return Err("notify-send without --action".into());
+    }
+    let mut cmd = Command::new("notify-send");
+    cmd.args(["--app-name=CopyThat", "--urgency=normal", "--wait"]);
+    for (minutes, label) in snooze {
+        cmd.arg(format!("--action={minutes}={label}"));
+    }
+    // "--" so a note title that starts with "-" is not read as an option.
+    cmd.args(["--", title, text])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    std::thread::Builder::new()
+        .name("reminder-notification".into())
+        .spawn(move || match cmd.output() {
+            Ok(out) => {
+                if let Ok(minutes) = String::from_utf8_lossy(&out.stdout).trim().parse() {
+                    on_snooze(minutes);
+                }
+            }
+            Err(e) => tracing::warn!("notify-send failed: {e}"),
+        })
+        .map(|_| ())
+        .map_err(|e| format!("could not start the notification thread: {e}"))
+}
+
 /// Show an error dialog.  Falls back to stderr if no display is available.
 pub fn error_box(title: &str, text: &str) {
     let msg = format!("{title}: {text}");
