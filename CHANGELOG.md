@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+Changed
+- Delete is instant and can be undone: the row goes at once and a toast
+  shows "Deleted …" with an Undo button and a thin bar for the time left
+  (5 seconds, paused while the pointer is over the toast). Ctrl+Z (⌘Z on
+  macOS) also undoes. This replaces the "Delete pinned entry?" and "Delete
+  note?" confirmations. Leaving the popup or quitting finishes the delete.
+- The popup opens at once, with no fade, since it is opened many times a
+  day.
+- Changes made from the keyboard (switching tabs, opening a screen or a
+  menu) show at once. The same changes made with the mouse still slide.
+- Menus (reminder, label, paste as) open in 0.15 s, growing from 97% out of
+  the button that opened them instead of dropping in.
+- Buttons and row icons pull in slightly while pressed.
+- Once one row preview has shown, moving to the next row shows its preview
+  at once, with no wait or fade, for half a second.
+- A stronger ease-out curve for things that appear, and a stronger
+  ease-in-out for the tab bar's sliding block.
+- A long hint under a switch in Settings now wraps instead of running under
+  the switch.
+
+Added
+- Reduce motion, in Settings → Appearance → Motion: things still fade but
+  don't slide or grow. It follows the system setting (Windows "Animation
+  effects", macOS "Reduce motion", GNOME "Animations") until it is changed
+  here, and "Follow system setting" goes back to that.
+
 ## v0.0.8 — Note labels, archive, repeating reminders and Markdown export
 
 Changed

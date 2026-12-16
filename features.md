@@ -91,7 +91,7 @@ more disk than text, so capturing them is opt-in.
 | F7.2 | Search box focused on open, case-insensitive substring, empty = all | — | — | done (`store.rs::filter_indices`, `popup_ui.rs::header`) | popup_ui.rs, store.rs |
 | F7.3 | List: pinned first then newest; 120-char preview with ↵, or a thumbnail plus dimensions; relative time | — | — | done (`popup_ui.rs::list`, `row_title`) | popup_ui.rs |
 | F7.4 | Keys: Up/Down, Enter, Esc, Ctrl+P, Delete | — | — | done (`popup_ui.rs::handle_keys`) | popup_ui.rs |
-| F7.5 | Delete on a pinned entry asks for confirmation (v0.1 refused instead) | — | — | done (`popup_ui.rs::handle_keys` `pending_delete`, confirm bar in `status_lines`) | popup_ui.rs |
+| F7.5 | Delete (an entry, pinned or not, or a note) is instant with a 5 s Undo toast and Ctrl+Z; the delete is finished when the toast runs out, the popup hides or the app quits (before: a confirm bar for pinned entries and notes) | — | — | done (`popup_ui.rs::{start_removal, undo_removal, undo_toast, take_removal}`, `app.rs::finish_removal`) | popup_ui.rs, app.rs |
 | F7.6 | Click chooses; hover tooltip with full text (about 1000 chars) | — | — | done (`popup_ui.rs::list`) | popup_ui.rs |
 | F7.7 | Header "i" button (About) and "Add entry" button | — | — | done (`popup_ui.rs::header`) | popup_ui.rs |
 
@@ -158,7 +158,10 @@ more disk than text, so capturing them is opt-in.
 | F14.10 | Debug-only `COPYTHAT_DEV_OPEN` switch to open a screen at start for UI checks; compiled out of release | — | — | done (`app.rs::dev_open_page`) | app.rs |
 | F14.12 | One font on every system: Inter (bundled, SIL OFL) on macOS and Linux in the popup and the note editor; Segoe UI on Windows | — | — | done (`theme.rs::install_fonts`, `editor.rs::serve` font routes, `editor.css` `@font-face`) | theme.rs, editor.rs, editor.css |
 | F14.13 | Footer shows the two or three main keys as key caps, every shortcut in its tooltip; ⌘ on macOS | — | — | done (`popup_ui.rs::footer`, `command_key`) | popup_ui.rs |
-| F14.14 | Motion: popup fade-in, new view or tab fades and rises 6 px, tab bar's ink block slides, reminder menu fades and drops in; no row preview over an open reminder menu | — | — | done (`theme.rs::{MOTION_SECS, ease_since, segmented}`, `popup_ui.rs::show`, `reminder_menu_ui`) | theme.rs, popup_ui.rs |
+| F14.14 | Motion: no fade when the popup opens; a new view or tab fades and rises 6 px, the tab bar's ink block slides, menus fade and grow from 97% out of their button; all instant after a key press; no row preview over an open menu | — | — | done (`theme.rs::{MOTION_SECS, ease_since, ease_out, ease_in_out, segmented_with, grow_layer}`, `popup_ui.rs::{show, motion_start}`) | theme.rs, popup_ui.rs |
+| F14.17 | Press feedback: buttons and row icons pull in 1 px while pressed | — | — | done (`theme.rs::{PressButton, PRESS_INSET, icon_button_at}`, `popup_ui.rs::paint_row_button`) | theme.rs, popup_ui.rs |
+| F14.18 | Warm previews: within 0.5 s of a row preview, the next one shows at once with no fade | — | — | done (`popup_ui.rs::hover_preview`, `PREVIEW_WARM`) | popup_ui.rs |
+| F14.19 | Reduce motion: fades stay, slides and growth go; follows the system setting until set in Settings → Appearance → Motion | system | Appearance | done (`theme.rs::{set_reduce_motion, travel, appear_scale}`, `settings.rs` `reduce_motion`, `{win32,macos,linux}.rs::system_reduces_motion`) | theme.rs, settings.rs, app.rs, main.rs, win32.rs, macos.rs, linux.rs |
 | F14.15 | One control style: the reminder timer uses the app's stepper | — | — | done (`popup_ui.rs::reminder_menu_ui`, `theme::spinner`) | popup_ui.rs |
 | F14.16 | Welcome card on an empty History tab (hotkey and four tips) and icons on empty lists | — | — | done (`popup_ui.rs::welcome_card`, `empty_icon`) | popup_ui.rs |
 

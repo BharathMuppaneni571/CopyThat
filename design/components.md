@@ -107,7 +107,7 @@ Source: `src/popup_ui.rs` (`archive_bar`), `src/theme.rs` (`icon_archive`). A 32
 
 ## PasteAsMenu
 
-Source: `src/popup_ui.rs` (`paste_menu_ui`). A 200px menu in the same frame as the reminder menu (`surface`, `border-strong`, `radius-panel`, shadow, 8px padding, the same fade and 6px drop). It opens at the pointer after a right click, or under the selected row at its right edge after Shift+Enter. A 13.5px semibold title ("Paste as", or "Copy as" when auto-paste is off), then one full-width secondary button per choice, 28px high; each button's tooltip shows the start of the result.
+Source: `src/popup_ui.rs` (`paste_menu_ui`). A 200px menu in the same frame as the reminder menu (`surface`, `border-strong`, `radius-panel`, shadow, 8px padding, the same fade, growing from 97% out of the row or pointer that opened it). It opens at the pointer after a right click, or under the selected row at its right edge after Shift+Enter. A 13.5px semibold title ("Paste as", or "Copy as" when auto-paste is off), then one full-width secondary button per choice, 28px high; each button's tooltip shows the start of the result.
 
 ## NotesTransferSection
 

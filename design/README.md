@@ -110,11 +110,19 @@ Token names in `tokens.json` match the `Palette` fields, with `-` for `_`
   it).
 
 **Motion**
-- Short and quiet: `theme::MOTION_SECS` (0.16 s), eased out, with
-  `theme::ease_since` for anything that appears. Fade in and move at most
-  6px; never bounce or slide whole screens.
-- Used for: the popup opening, a new view or tab, the tab bar's ink block,
-  and menus such as the reminder menu. Native dialogs stay as they are.
+- Short and quiet: `theme::MOTION_SECS` (0.15 s). Things that appear use
+  `theme::ease_out` (cubic-bezier(0.23, 1, 0.32, 1)) through
+  `theme::ease_since`; things that move across the screen use
+  `theme::ease_in_out` (cubic-bezier(0.77, 0, 0.175, 1)). Fade in and move
+  at most 6px; never bounce or slide whole screens.
+- Used for: a new view or tab, the tab bar's ink block, and menus, which
+  grow from 97% out of the button that opened them (`theme::grow_layer`).
+  The popup itself opens with no animation, since it opens many times a day.
+- Nothing animates after a key press: keyboard changes show at once.
+- Reduce motion (`theme::reduce_motion`) keeps fades and drops slides and
+  growth; use `theme::travel` and `theme::appear_scale` so it is respected.
+- Pressable things pull in by `theme::PRESS_INSET` while pressed.
+- Native dialogs stay as they are.
 
 **Icons**
 - Painted in code in `theme.rs`, 16px, 1.3–1.7px strokes. No icon font, no
