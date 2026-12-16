@@ -86,7 +86,7 @@ pub struct Settings {
     /// User colour for primary buttons and selections, "#RRGGBB"; None =
     /// design default (Settings → Appearance).
     pub primary_color: Option<String>,
-    /// User colour for switches, the selection bar, pins and links.
+    /// User colour for switches, the selected row, pins and links.
     pub secondary_color: Option<String>,
     /// Corner shape of the window, buttons and cards (Settings → Appearance).
     pub corner_style: theme::CornerStyle,
@@ -311,6 +311,8 @@ pub struct SettingsPanel {
     /// The last notes export's result.
     pub notes_status: Option<Result<String, String>>,
     preview: Option<StoragePreview>,
+    /// The page on screen and when it appeared, for its fade.
+    page_shown: Option<(SettingsPage, f64)>,
 }
 
 /// Text files larger than this are cut off in the preview; egui re-lays out
@@ -423,15 +425,25 @@ impl SettingsPanel {
                     // Explicitly vertical: the surrounding row is horizontal.
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 4.0;
-                        for page in SettingsPage::ALL {
-                            if sidebar_item(ui, page.label(), self.page == page) {
-                                self.page = page;
-                            }
+                        if let Some(page) = sidebar(ui, self.page) {
+                            self.page = page;
                         }
                     });
                 });
             // ---- content
+            // A newly picked page fades in and rises into place while the
+            // side menu's pill slides; the first page shown when Settings
+            // opens comes with the screen's own fade instead.
+            let now = ui.input(|i| i.time);
+            let since = match self.page_shown {
+                Some((page, at)) if page == self.page => at,
+                Some(_) => now,
+                None => f64::NEG_INFINITY,
+            };
+            self.page_shown = Some((self.page, since));
+            let e = theme::settle_since(ui.ctx(), since);
             ui.vertical(|ui| {
+                ui.multiply_opacity(theme::fade_in(e));
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .max_height(height)
@@ -440,7 +452,7 @@ impl SettingsPanel {
                         // right-aligned buttons and full-width controls clear
                         // of it (and of the window's rounded edge).
                         ui.set_max_width(ui.available_width() - 14.0);
-                        ui.add_space(4.0);
+                        ui.add_space(4.0 + theme::travel(6.0, e));
                         match self.page {
                             SettingsPage::General => self.general(ui, data, &mut actions),
                             SettingsPage::Capture => self.capture(ui, data, &mut actions),
@@ -553,7 +565,7 @@ impl SettingsPanel {
                                 ui.add(
                                     egui::Label::new(
                                         egui::RichText::new(name)
-                                            .font(theme::regular(13.0))
+                                            .font(theme::regular(theme::size::CALLOUT))
                                             .color(c.text),
                                     )
                                     .selectable(false),
@@ -584,7 +596,7 @@ impl SettingsPanel {
                                         ui.add(
                                             egui::Label::new(
                                                 egui::RichText::new(format!("{pct:.0}%"))
-                                                    .font(theme::regular(12.0))
+                                                    .font(theme::regular(theme::size::SECONDARY))
                                                     .color(c.text_muted),
                                             )
                                             .selectable(false),
@@ -830,7 +842,7 @@ impl SettingsPanel {
                                 "Disk usage: {0}",
                                 &[&crate::store::format_bytes(usage)],
                             ))
-                            .font(theme::semibold(12.5))
+                            .font(theme::semibold(theme::size::SECONDARY))
                             .color(c.accent_text),
                         )
                         .selectable(false),
@@ -873,7 +885,7 @@ impl SettingsPanel {
                                 ui.add(
                                     egui::Label::new(
                                         egui::RichText::new(name)
-                                            .font(theme::regular(12.0))
+                                            .font(theme::regular(theme::size::SECONDARY))
                                             .color(c.text),
                                     )
                                     .selectable(false),
@@ -881,7 +893,7 @@ impl SettingsPanel {
                                 ui.add(
                                     egui::Label::new(
                                         egui::RichText::new(format!("{dims}{size}"))
-                                            .font(theme::regular(11.0))
+                                            .font(theme::regular(theme::size::CAPTION))
                                             .color(c.text_muted),
                                     )
                                     .selectable(false),
@@ -1065,7 +1077,7 @@ impl SettingsPanel {
             ui,
             "secondary",
             t("Secondary color"),
-            t("Switches, the selection bar, pins and links"),
+            t("Switches, the selected row, pins and links"),
             secondary,
             base.accent,
             &SECONDARY_PRESETS,
@@ -1133,7 +1145,7 @@ impl SettingsPanel {
         if s.reduce_motion.is_some() {
             let follow = ui.link(
                 egui::RichText::new(t("Follow system setting"))
-                    .font(theme::regular(12.5))
+                    .font(theme::regular(theme::size::SECONDARY))
                     .color(theme::p().accent_text)
                     .underline(),
             );
@@ -1347,40 +1359,67 @@ fn swatch(
     resp.clicked()
 }
 
-fn sidebar_item(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
+/// The Settings side menu: one row per page, with a pill behind the current
+/// page that slides to a newly picked one. Returns the clicked page, if any.
+fn sidebar(ui: &mut egui::Ui, current: SettingsPage) -> Option<SettingsPage> {
     let c = theme::p();
-    let fill = if selected {
-        c.surface
-    } else if resp.hovered() {
-        c.card_hover
-    } else {
-        egui::Color32::TRANSPARENT
-    };
-    ui.painter()
-        .rect_filled(rect, egui::CornerRadius::same(theme::panel_radius()), fill);
-    if selected {
-        ui.painter().rect_stroke(
-            rect,
-            egui::CornerRadius::same(theme::panel_radius()),
-            egui::Stroke::new(1.0, c.border),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let font = if selected {
-        theme::semibold(14.0)
-    } else {
-        theme::regular(14.0)
-    };
-    ui.painter().text(
-        egui::pos2(rect.left() + 10.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        font,
-        c.text,
+    let radius = egui::CornerRadius::same(theme::panel_radius());
+    let rows: Vec<(egui::Rect, egui::Response)> = SettingsPage::ALL
+        .iter()
+        .map(|_| {
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click())
+        })
+        .collect();
+    let selected = SettingsPage::ALL
+        .iter()
+        .position(|p| *p == current)
+        .unwrap_or(0);
+    let at = theme::slide_position(
+        ui.ctx(),
+        egui::Id::unique("copythat-settings-pill"),
+        selected,
     );
-    resp.clicked()
+    // The pill sits between two rows while it slides.
+    let lo = (at.floor() as usize).min(rows.len() - 1);
+    let hi = (lo + 1).min(rows.len() - 1);
+    let f = at - lo as f32;
+    let pill = egui::Rect::from_min_max(
+        rows[lo].0.min.lerp(rows[hi].0.min, f),
+        rows[lo].0.max.lerp(rows[hi].0.max, f),
+    );
+    let painter = ui.painter();
+    for (i, (rect, resp)) in rows.iter().enumerate() {
+        if i != selected && resp.hovered() {
+            painter.rect_filled(*rect, radius, c.card_hover);
+        }
+    }
+    painter.rect_filled(pill, radius, c.surface);
+    painter.rect_stroke(
+        pill,
+        radius,
+        egui::Stroke::new(1.0, c.border),
+        egui::StrokeKind::Inside,
+    );
+    let mut clicked = None;
+    for (i, (page, (rect, resp))) in SettingsPage::ALL.iter().zip(rows).enumerate() {
+        let font = if i == selected {
+            theme::semibold(theme::size::BODY)
+        } else {
+            theme::regular(theme::size::BODY)
+        };
+        painter.text(
+            egui::pos2(rect.left() + 10.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            page.label(),
+            font,
+            c.text,
+        );
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if resp.clicked() && i != selected {
+            clicked = Some(*page);
+        }
+    }
+    clicked
 }
 
 fn capture_mode_control(ui: &mut egui::Ui, s: &Settings, out: &mut Vec<SettingsAction>) {
@@ -1498,7 +1537,7 @@ fn folder_link(
         ui.spacing_mut().item_spacing.x = 0.0;
         let muted = |s: &str| {
             egui::RichText::new(s)
-                .font(theme::regular(12.5))
+                .font(theme::regular(theme::size::SECONDARY))
                 .color(c.text_muted)
         };
         if !before.is_empty() {
@@ -1507,7 +1546,7 @@ fn folder_link(
         let link = ui
             .link(
                 egui::RichText::new(dir.to_string_lossy())
-                    .font(theme::regular(12.5))
+                    .font(theme::regular(theme::size::SECONDARY))
                     .color(c.accent_text)
                     .underline(),
             )

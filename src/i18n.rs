@@ -373,7 +373,7 @@ pub const KEYS: &[&str] = &[
     "Storage",
     "Storage Details",
     "Storage Limits",
-    "Switches, the selection bar, pins and links",
+    "Switches, the selected row, pins and links",
     "That is already the current location.",
     "The hotkey could not be registered; open CopyThat from the tray icon.",
     "Try a different search.",

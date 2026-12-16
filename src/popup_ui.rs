@@ -278,7 +278,7 @@ fn month_grid(month: chrono::NaiveDate) -> Vec<chrono::NaiveDate> {
 /// A small chevron pointing left (`dir` < 0) or right.
 fn chevron(painter: &egui::Painter, center: egui::Pos2, dir: i32, color: egui::Color32) {
     let s = if dir < 0 { -1.0 } else { 1.0 };
-    let stroke = Stroke::new(1.6, color);
+    let stroke = Stroke::new(theme::ICON_STROKE, color);
     let tip = pos2(center.x + 2.5 * s, center.y);
     painter.line_segment([pos2(center.x - 2.5 * s, center.y - 5.0), tip], stroke);
     painter.line_segment([tip, pos2(center.x - 2.5 * s, center.y + 5.0)], stroke);
@@ -306,7 +306,7 @@ fn calendar(
         head.center(),
         egui::Align2::CENTER_CENTER,
         tf("{0} {1}", &[&t(MONTHS[index]), &month.year()]),
-        theme::semibold(13.5),
+        theme::semibold(theme::size::CALLOUT),
         c.text,
     );
     let this_month = first_of_month(today);
@@ -357,7 +357,7 @@ fn calendar(
             pos2(x, row.center().y),
             egui::Align2::CENTER_CENTER,
             t(wd),
-            theme::regular(11.5),
+            theme::regular(theme::size::CAPTION),
             c.text_muted,
         );
     }
@@ -393,9 +393,9 @@ fn calendar(
                 c.text
             };
             let font = if selected || *day == today {
-                theme::semibold(12.5)
+                theme::semibold(theme::size::SECONDARY)
             } else {
-                theme::regular(12.5)
+                theme::regular(theme::size::SECONDARY)
             };
             ui.painter().text(
                 center,
@@ -819,8 +819,10 @@ impl PopupUi {
         // Motion: the popup itself appears at once (it opens from a hotkey
         // many times a day). After a click, a new view fades in below the
         // header, and a new tab's list fades in and rises 6 px into place
-        // while the tab bar's ink block springs over. After a key, view
-        // changes happen at once; tab switches still move.
+        // while the tab bar's ink block slides over, all on one spring so
+        // they arrive together. New content starts partly visible, so there
+        // is never an empty frame. After a key, view changes happen at once;
+        // tab switches still move.
         let start = motion_start(&ctx, self.keyboard_last);
         // A tab switch within the list keeps its motion even from the keyboard.
         let tab_start = if self.view_shown.is_some_and(|(v, _)| v == self.view) {
@@ -830,18 +832,22 @@ impl PopupUi {
         };
         let view_at = since_changed(&mut self.view_shown, self.view, start);
         let screen_at = since_changed(&mut self.screen_shown, (self.view, self.tab), tab_start);
-        let e_view = theme::ease_since(&ctx, view_at, theme::MOTION_SECS);
-        let e_screen = theme::ease_since(&ctx, screen_at, theme::MOTION_SECS);
+        let e_view = theme::settle_since(&ctx, view_at);
+        let e_screen = theme::settle_since(&ctx, screen_at);
 
         self.header(ui, &mut actions);
-        ui.multiply_opacity(e_view);
+        ui.multiply_opacity(theme::fade_in(e_view));
         ui.add_space(4.0);
         if self.view == View::List {
             self.tab_bar(ui);
             ui.add_space(4.0);
         }
         // Already faded by `e_view` when the whole view is new.
-        ui.multiply_opacity(if e_view < 1.0 { 1.0 } else { e_screen });
+        ui.multiply_opacity(if e_view < 1.0 {
+            1.0
+        } else {
+            theme::fade_in(e_screen)
+        });
         ui.add_space(theme::travel(6.0, e_screen));
         self.status_lines(ui, data, &mut actions);
         match self.view {
@@ -945,7 +951,7 @@ impl PopupUi {
             .constrain(true)
             .fade_in(false)
             .show(ctx, |ui| {
-                ui.multiply_opacity(e);
+                ui.multiply_opacity(theme::fade_in(e));
                 egui::Frame::new()
                     .fill(c.surface)
                     .stroke(Stroke::new(1.0, c.border_strong))
@@ -966,7 +972,7 @@ impl PopupUi {
                             ReminderPage::Presets => {
                                 ui.label(
                                     egui::RichText::new(t("Remind me"))
-                                        .font(theme::semibold(13.5))
+                                        .font(theme::semibold(theme::size::CALLOUT))
                                         .color(c.text),
                                 );
                                 if menu.has_reminder
@@ -995,7 +1001,7 @@ impl PopupUi {
                                 ui.add_space(4.0);
                                 ui.label(
                                     egui::RichText::new(t("Timer (minutes)"))
-                                        .font(theme::regular(12.0))
+                                        .font(theme::regular(theme::size::SECONDARY))
                                         .color(c.text_muted),
                                 );
                                 ui.horizontal_top(|ui| {
@@ -1057,7 +1063,7 @@ impl PopupUi {
                                     }
                                     ui.label(
                                         egui::RichText::new(t("Date and time"))
-                                            .font(theme::semibold(13.5))
+                                            .font(theme::semibold(theme::size::CALLOUT))
                                             .color(c.text),
                                     );
                                 });
@@ -1078,7 +1084,9 @@ impl PopupUi {
                                             ui.vertical(|ui| {
                                                 ui.label(
                                                     egui::RichText::new(label)
-                                                        .font(theme::regular(12.0))
+                                                        .font(theme::regular(
+                                                            theme::size::SECONDARY,
+                                                        ))
                                                         .color(c.text_muted),
                                                 );
                                                 theme::clock_spinner(
@@ -1096,7 +1104,7 @@ impl PopupUi {
                                 ui.add_space(6.0);
                                 ui.label(
                                     egui::RichText::new(t("Repeat"))
-                                        .font(theme::regular(12.0))
+                                        .font(theme::regular(theme::size::SECONDARY))
                                         .color(c.text_muted),
                                 );
                                 ui.add_space(2.0);
@@ -1128,7 +1136,7 @@ impl PopupUi {
                                 };
                                 ui.label(
                                     egui::RichText::new(summary)
-                                        .font(theme::regular(12.5))
+                                        .font(theme::regular(theme::size::SECONDARY))
                                         .color(if picked.is_some() { c.text } else { c.err }),
                                 );
                                 ui.add_space(2.0);
@@ -1204,7 +1212,7 @@ impl PopupUi {
             .constrain(true)
             .fade_in(false)
             .show(ctx, |ui| {
-                ui.multiply_opacity(e);
+                ui.multiply_opacity(theme::fade_in(e));
                 egui::Frame::new()
                     .fill(c.surface)
                     .stroke(Stroke::new(1.0, c.border_strong))
@@ -1216,7 +1224,7 @@ impl PopupUi {
                         let heading = |ui: &mut egui::Ui, text: &str| {
                             ui.label(
                                 RichText::new(text)
-                                    .font(theme::semibold(13.5))
+                                    .font(theme::semibold(theme::size::CALLOUT))
                                     .color(c.text),
                             );
                         };
@@ -1430,7 +1438,7 @@ impl PopupUi {
             .constrain(true)
             .fade_in(false)
             .show(ctx, |ui| {
-                ui.multiply_opacity(e);
+                ui.multiply_opacity(theme::fade_in(e));
                 egui::Frame::new()
                     .fill(c.surface)
                     .stroke(Stroke::new(1.0, c.border_strong))
@@ -1446,7 +1454,7 @@ impl PopupUi {
                         };
                         ui.label(
                             RichText::new(title)
-                                .font(theme::semibold(13.5))
+                                .font(theme::semibold(theme::size::CALLOUT))
                                 .color(c.text),
                         );
                         ui.add_space(2.0);
@@ -1821,7 +1829,7 @@ impl PopupUi {
         theme::icon_search(ui, icon, c.text_muted);
 
         // Text field: frameless, vertically centred inside the box.
-        let font = theme::regular(15.0);
+        let font = theme::regular(theme::size::HEADLINE);
         let row_h = ui.fonts_mut(|f| f.row_height(&font));
         let text_rect = egui::Rect::from_min_max(
             pos2(icon.right() + 8.0, rect.center().y - row_h / 2.0 - 1.0),
@@ -1897,7 +1905,7 @@ impl PopupUi {
             if at.elapsed() < STATUS_TTL {
                 ui.label(
                     RichText::new(msg.as_str())
-                        .font(theme::regular(13.0))
+                        .font(theme::regular(theme::size::CALLOUT))
                         .color(theme::p().accent_text),
                 );
                 ui.ctx().request_repaint_after(STATUS_TTL);
@@ -1931,7 +1939,7 @@ impl PopupUi {
                     ui.add(
                         egui::Label::new(
                             RichText::new(label)
-                                .font(theme::regular(13.0))
+                                .font(theme::regular(theme::size::CALLOUT))
                                 .color(c.text),
                         )
                         .truncate(),
@@ -2032,10 +2040,10 @@ impl PopupUi {
             .into_iter()
             .map(|(key, label)| {
                 (
-                    painter.layout_no_wrap(key, theme::semibold(10.5), pal.text),
+                    painter.layout_no_wrap(key, theme::semibold(theme::size::CAPTION), pal.text),
                     painter.layout_no_wrap(
                         t(label).to_string(),
-                        theme::regular(11.5),
+                        theme::regular(theme::size::CAPTION),
                         pal.text_muted,
                     ),
                 )
@@ -2142,7 +2150,7 @@ impl PopupUi {
             egui::TextEdit::singleline(&mut self.note_title)
                 .id(egui::Id::unique(NOTE_TITLE_ID))
                 .hint_text(t("Title"))
-                .font(theme::semibold(15.0))
+                .font(theme::semibold(theme::size::HEADLINE))
                 .margin(egui::Margin::symmetric(10, 8))
                 .desired_width(f32::INFINITY),
         );
@@ -2246,7 +2254,7 @@ impl PopupUi {
                     ui.add_space(10.0);
                     ui.label(
                         RichText::new(title)
-                            .font(theme::semibold(15.0))
+                            .font(theme::semibold(theme::size::HEADLINE))
                             .color(theme::p().text),
                     );
                     if let Some(hint) = hint {
@@ -2313,9 +2321,11 @@ impl PopupUi {
                     } else {
                         c.text_muted
                     };
-                    let sub_g = ui
-                        .painter()
-                        .layout_no_wrap(sub, theme::regular(12.0), sub_color);
+                    let sub_g = ui.painter().layout_no_wrap(
+                        sub,
+                        theme::regular(theme::size::SECONDARY),
+                        sub_color,
+                    );
 
                     // Content above the sub-label: text (2 lines) or thumbnail.
                     let (title_g, thumb) = match entry.kind {
@@ -2342,17 +2352,8 @@ impl PopupUi {
 
                     if ui.is_rect_visible(rect) {
                         let p = ui.painter();
-                        let bg = match (entry.pinned, selected, resp.hovered()) {
-                            (true, _, _) => c.accent_soft,
-                            (false, true, _) => c.card,
-                            (false, false, true) => c.card_hover,
-                            _ => c.surface,
-                        };
-                        p.rect_filled(rect, CornerRadius::ZERO, bg);
-                        if selected {
-                            let bar = egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height()));
-                            p.rect_filled(bar, CornerRadius::same(2), c.accent);
-                        }
+                        let bg = row_fill(selected, resp.hovered());
+                        paint_row_bg(p, rect, bg);
                         let x0 = rect.left() + PAD_X;
                         let y0 = rect.top() + PAD_Y;
                         let tx = x0;
@@ -2388,7 +2389,7 @@ impl PopupUi {
                             let ocr_text = "OCR...";
                             let ocr_g = p.layout_no_wrap(
                                 ocr_text.into(),
-                                theme::regular(10.0),
+                                theme::regular(theme::size::CAPTION),
                                 c.text_muted,
                             );
                             let ocr_x = rect.right() - PAD_X - ocr_g.size().x;
@@ -2398,19 +2399,14 @@ impl PopupUi {
                         } else if entry.kind == EntryKind::Image
                             && entry.ocr_text.as_deref().is_some_and(|t| !t.is_empty())
                         {
-                            let ocr_g =
-                                p.layout_no_wrap("OCR".into(), theme::regular(10.0), c.accent);
+                            let ocr_g = p.layout_no_wrap(
+                                "OCR".into(),
+                                theme::regular(theme::size::CAPTION),
+                                c.accent,
+                            );
                             let ocr_x = rect.right() - PAD_X - ocr_g.size().x;
                             p.galley(pos2(ocr_x, sy + 1.0), ocr_g, c.accent);
                         }
-
-                        p.line_segment(
-                            [
-                                pos2(rect.left() + PAD_X, rect.bottom() - 0.5),
-                                pos2(rect.right() - PAD_X, rect.bottom() - 0.5),
-                            ],
-                            Stroke::new(1.0, c.border),
-                        );
 
                         // ---- Hover action buttons (right edge) ----
                         // Buttons are painted here but NOT given their own
@@ -2428,7 +2424,19 @@ impl PopupUi {
                                 pos2(rect.right() - PAD_X - bg_w, rect.top() + 1.0),
                                 pos2(rect.right(), rect.bottom() - 1.0),
                             );
-                            p.rect_filled(bg_rect, CornerRadius::ZERO, bg);
+                            // Covers the text under the buttons, in the
+                            // row's own fill and right-hand corners.
+                            let r = theme::row_radius();
+                            p.rect_filled(
+                                bg_rect.intersect(row_shape(rect)),
+                                CornerRadius {
+                                    nw: 0,
+                                    sw: 0,
+                                    ne: r,
+                                    se: r,
+                                },
+                                bg,
+                            );
 
                             let pointer = ui.input(|i| i.pointer.hover_pos());
                             let mut bx = rect.right() - PAD_X;
@@ -2534,21 +2542,34 @@ impl PopupUi {
         let painter = ui.painter().clone();
         let (button, label, color, font) = if self.show_archived {
             let label = t("Archived notes").to_string();
-            let g = painter.layout_no_wrap(label.clone(), theme::semibold(13.0), c.text);
+            let g = painter.layout_no_wrap(
+                label.clone(),
+                theme::semibold(theme::size::CALLOUT),
+                c.text,
+            );
             let r = egui::Rect::from_min_size(
                 pos2(rect.left() + PAD_X - 6.0, rect.top() + 4.0),
                 vec2(g.size().x + 34.0, H - 8.0),
             );
-            (r, label, c.text, theme::semibold(13.0))
+            (r, label, c.text, theme::semibold(theme::size::CALLOUT))
         } else {
             let label = tf("Archived ({0})", &[&self.archived_count]);
-            let g = painter.layout_no_wrap(label.clone(), theme::regular(12.5), c.text_muted);
+            let g = painter.layout_no_wrap(
+                label.clone(),
+                theme::regular(theme::size::SECONDARY),
+                c.text_muted,
+            );
             let w = g.size().x + 36.0;
             let r = egui::Rect::from_min_size(
                 pos2(rect.right() - PAD_X + 6.0 - w, rect.top() + 4.0),
                 vec2(w, H - 8.0),
             );
-            (r, label, c.text_muted, theme::regular(12.5))
+            (
+                r,
+                label,
+                c.text_muted,
+                theme::regular(theme::size::SECONDARY),
+            )
         };
         let resp = ui
             .interact(
@@ -2574,13 +2595,6 @@ impl PopupUi {
             label,
             font,
             color,
-        );
-        painter.line_segment(
-            [
-                pos2(rect.left() + PAD_X, rect.bottom() - 0.5),
-                pos2(rect.right() - PAD_X, rect.bottom() - 0.5),
-            ],
-            Stroke::new(1.0, c.border),
         );
         if resp.clicked() {
             self.show_archived = !self.show_archived;
@@ -2624,7 +2638,7 @@ impl PopupUi {
         let title_g = one_line(
             ui,
             note_title(note),
-            theme::semibold(14.5),
+            theme::semibold(theme::size::BODY),
             c.text,
             text_w - dot_w,
         );
@@ -2637,8 +2651,15 @@ impl PopupUi {
             .find(|l| Some(*l) != note.display_title())
             .map(|l| store::truncate_chars(l, PREVIEW_CHARS))
             .unwrap_or_default();
-        let body_g = (!body.is_empty())
-            .then(|| one_line(ui, body, theme::regular(13.5), c.text_muted, text_w));
+        let body_g = (!body.is_empty()).then(|| {
+            one_line(
+                ui,
+                body,
+                theme::regular(theme::size::CALLOUT),
+                c.text_muted,
+                text_w,
+            )
+        });
         let mut sub = Vec::new();
         if note.archived {
             sub.push(t("Archived").to_string());
@@ -2658,9 +2679,11 @@ impl PopupUi {
         } else {
             c.text_muted
         };
-        let sub_g = ui
-            .painter()
-            .layout_no_wrap(sub.join(" · "), theme::regular(12.0), sub_color);
+        let sub_g = ui.painter().layout_no_wrap(
+            sub.join(" · "),
+            theme::regular(theme::size::SECONDARY),
+            sub_color,
+        );
 
         let body_h = body_g.as_ref().map_or(0.0, |g| g.size().y + 2.0);
         let h = PAD_Y + title_g.size().y + body_h + 4.0 + sub_g.size().y + PAD_Y;
@@ -2668,17 +2691,8 @@ impl PopupUi {
         let mut buttons: Vec<(egui::Rect, RowButton)> = Vec::new();
         if ui.is_rect_visible(rect) {
             let p = ui.painter();
-            let bg = match (note.pinned, selected, resp.hovered()) {
-                (true, _, _) => c.accent_soft,
-                (false, true, _) => c.card,
-                (false, false, true) => c.card_hover,
-                _ => c.surface,
-            };
-            p.rect_filled(rect, CornerRadius::ZERO, bg);
-            if selected {
-                let bar = egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height()));
-                p.rect_filled(bar, CornerRadius::same(2), c.accent);
-            }
+            let bg = row_fill(selected, resp.hovered());
+            paint_row_bg(p, rect, bg);
             let x = rect.left() + PAD_X;
             let mut y = rect.top() + PAD_Y;
             let title_h = title_g.size().y;
@@ -2701,7 +2715,11 @@ impl PopupUi {
             // Labels as small chips after the date, as many as fit.
             let mut lx = x + sub_w + 8.0;
             for label in &note.labels {
-                let g = p.layout_no_wrap(label.clone(), theme::regular(11.5), c.text_muted);
+                let g = p.layout_no_wrap(
+                    label.clone(),
+                    theme::regular(theme::size::CAPTION),
+                    c.text_muted,
+                );
                 let chip = egui::Rect::from_min_size(
                     pos2(lx, y + 4.0 + (sub_h - 17.0) / 2.0),
                     vec2(g.size().x + 12.0, 17.0),
@@ -2719,13 +2737,6 @@ impl PopupUi {
                 p.galley(chip.center() - g.size() / 2.0, g, c.text_muted);
                 lx = chip.right() + 4.0;
             }
-            p.line_segment(
-                [
-                    pos2(rect.left() + PAD_X, rect.bottom() - 0.5),
-                    pos2(rect.right() - PAD_X, rect.bottom() - 0.5),
-                ],
-                Stroke::new(1.0, c.border),
-            );
 
             // Hover buttons, right to left: delete, copy, archive, pin,
             // reminder, color and labels (same scheme as history rows:
@@ -2905,7 +2916,7 @@ impl PopupUi {
             return;
         }
 
-        let font = theme::regular(12.5);
+        let font = theme::regular(theme::size::SECONDARY);
         let line_h = ui.fonts_mut(|f| f.row_height(&font));
         let margin = 8.0;
         let max_h = line_h * TOOLTIP_LINES + margin * 2.0;
@@ -3002,9 +3013,11 @@ impl PopupUi {
 fn label_chip(ui: &mut egui::Ui, label: &str, on: bool, enabled: bool) -> bool {
     let c = theme::p();
     let color = if on { c.on_ink } else { c.text };
-    let g = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), theme::regular(12.5), color);
+    let g = ui.painter().layout_no_wrap(
+        label.to_string(),
+        theme::regular(theme::size::SECONDARY),
+        color,
+    );
     let size = vec2(g.size().x + 20.0, 24.0);
     let sense = if enabled {
         Sense::click()
@@ -3060,7 +3073,7 @@ fn welcome_card(ui: &mut egui::Ui, popup_hotkey: &str) {
             ui.set_width(ui.available_width());
             ui.label(
                 RichText::new(t("Welcome to CopyThat"))
-                    .font(theme::semibold(18.0))
+                    .font(theme::semibold(theme::size::TITLE))
                     .color(c.text),
             );
             if !popup_hotkey.is_empty() {
@@ -3104,7 +3117,9 @@ fn welcome_card(ui: &mut egui::Ui, popup_hotkey: &str) {
                     ui.add_space(4.0);
                     ui.add(
                         egui::Label::new(
-                            RichText::new(tip).font(theme::regular(13.5)).color(c.text),
+                            RichText::new(tip)
+                                .font(theme::regular(theme::size::CALLOUT))
+                                .color(c.text),
                         )
                         .wrap(),
                     );
@@ -3170,7 +3185,7 @@ fn tab_shortcut(ctx: &egui::Context, current: Tab) -> Option<Tab> {
 fn title_galley(ui: &egui::Ui, entry: &Entry, width: f32) -> Arc<Galley> {
     let mut job = egui::text::LayoutJob::single_section(
         store::preview(&entry.text, PREVIEW_CHARS),
-        egui::TextFormat::simple(theme::regular(14.5), theme::p().text),
+        egui::TextFormat::simple(theme::regular(theme::size::BODY), theme::p().text),
     );
     job.wrap = egui::text::TextWrapping {
         max_width: width,
@@ -3232,15 +3247,8 @@ fn section_header(
             pos2(tx, rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
-            theme::semibold(11.5),
+            theme::semibold(theme::size::CAPTION),
             if accent { c.accent_text } else { c.text_muted },
-        );
-        p.line_segment(
-            [
-                pos2(rect.left() + PAD_X, rect.bottom() - 0.5),
-                pos2(rect.right() - PAD_X, rect.bottom() - 0.5),
-            ],
-            Stroke::new(1.0, c.border),
         );
     }
 }
@@ -3295,6 +3303,35 @@ fn row_title(entry: &Entry) -> String {
 
 /// Paint a row action button (no interaction — the row handles all clicks
 /// and uses pointer position to decide which button was hit).
+/// A list row's fill: a soft accent tint when selected, light grey on
+/// hover, nothing otherwise (the window shows through).
+fn row_fill(selected: bool, hovered: bool) -> egui::Color32 {
+    let c = theme::p();
+    if selected {
+        c.accent_soft
+    } else if hovered {
+        c.card_hover
+    } else {
+        egui::Color32::TRANSPARENT
+    }
+}
+
+/// The shape a row's fill takes: rounded, with a hairline of space above
+/// and below so neighbouring rows read as separate without divider lines.
+fn row_shape(rect: egui::Rect) -> egui::Rect {
+    rect.shrink2(vec2(0.0, 1.0))
+}
+
+fn paint_row_bg(p: &egui::Painter, rect: egui::Rect, fill: egui::Color32) {
+    if fill != egui::Color32::TRANSPARENT {
+        p.rect_filled(
+            row_shape(rect),
+            CornerRadius::same(theme::row_radius()),
+            fill,
+        );
+    }
+}
+
 fn paint_row_button(
     ui: &egui::Ui,
     rect: egui::Rect,
@@ -3317,7 +3354,7 @@ fn paint_row_button(
     }
     if hovered {
         // Tooltip: paint a small label below the button.
-        let font = theme::regular(11.0);
+        let font = theme::regular(theme::size::CAPTION);
         let galley = painter.layout_no_wrap(tooltip.to_string(), font, c.text);
         let tip_pos = pos2(rect.center().x - galley.size().x / 2.0, rect.bottom() + 2.0);
         let tip_rect = egui::Rect::from_min_size(tip_pos, galley.size()).expand(3.0);
