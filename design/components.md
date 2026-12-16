@@ -15,7 +15,7 @@ Source: `src/popup_ui.rs` (`search_box`). 36px tall, `radius-control` corners, `
 
 One entry in the clipboard history list: a two-line preview (or an image thumbnail) above a sub-label of stacked facts.
 
-Source: `src/popup_ui.rs` (`list`, `sub_label`). Padding `space-row-x` × `space-row-y`, 26px pin column, hairline `border` below. Backgrounds: `surface`, `card-hover` on hover, `card` when selected, `accent-soft` when pinned (selected or not). The selected row also gets a 3px `accent` bar on the left, which is what marks selection on a pinned row. Pinned rows show an `accent` pin and an `accent-text` sub-label.
+Source: `src/popup_ui.rs` (`list`, `sub_label`). Padding `space-row-x` × `space-row-y`, 26px pin column, no divider. Hover and selection are rounded panels inset 1px top and bottom (`row_radius`, the panel radius nested by 2px): `card-hover` on hover, `accent-soft` when selected, nothing otherwise. Pinned rows show an `accent` pin and an `accent-text` sub-label.
 
 - The preview is the first 120 characters, two lines, cut with "…"; images show a thumbnail up to 160×64 with a `radius-thumb` outline.
 - Sub-label: "Pinned · manual · 2 min ago" or "1920×1080 · 1.2 MB · just now".
@@ -55,7 +55,7 @@ Source: `src/theme.rs` (`toggle`, `toggle_row`). 40×22px pill track, 16px white
 
 A segmented control (`radius-control` corners) for picking one of a few options; the selected segment is an `ink` block (nested 3px tighter) with `on-ink` semibold text.
 
-Source: `src/theme.rs` (`segmented`). Full width, 34px tall, `card` track with a 3px inset, `card-hover` on a hovered segment. The ink block slides to a newly picked segment over `MOTION_SECS`.
+Source: `src/theme.rs` (`segmented`). Full width, 34px tall, `card` track with a 3px inset, `card-hover` on a hovered segment. The ink block springs to a newly picked segment (`theme::spring`, `NAV_SECS`) with no overshoot. Labels are drawn in `text`, then the on-ink labels are drawn again, semibold, clipped to the moving block, so the colour changes exactly at its edge.
 
 - Used for Capture Mode: Always / Hotkey / Paused, and the popup's History / Pinned / Notes tabs.
 - The consumer supplies the labels and the selected index; keep to 2–4 short labels.

@@ -38,7 +38,7 @@ picks (tested in `custom_colors_stay_readable_in_both_modes`).
    dark) with `on-ink` text.
 3. **Corner style is a setting** (Settings → Appearance), applied live:
    *Rounded* (default) follows Apple's current style: capsule buttons,
-   fields and tabs, circular icon buttons, a 16px window and 12px cards.
+   fields and tabs, circular icon buttons, a 20px window and 14px cards.
    *Standard* is 8px everywhere, like Windows 11. *Square* is minimal
    (square window, 2px controls). The window is transparent and draws its
    own shape, so its corner follows the style on every OS. Toggle switches
@@ -88,8 +88,8 @@ Token names in `tokens.json` match the `Palette` fields, with `-` for `_`
 - Buttons are 32px tall with `radius-control` corners; one primary button
   per view.
 - Header 40px: logo 28px · search box 36px · icon buttons 32px,
-  6px apart. List rows: 12px × 9px padding, 26px pin column, hairline
-  below. Footer 26px: the two or three main keys as key caps (⌘ on macOS,
+  6px apart. List rows: 12px × 9px padding, 26px pin column, no divider:
+  the selected row is a rounded `accent-soft` panel. Footer 26px: the two or three main keys as key caps (⌘ on macOS,
   Ctrl elsewhere), with every shortcut in its tooltip.
 - The popup window is 520 × 600, transparent, with a drawn `radius-window`
   corner (Windows 11's own corner and border are turned off).
@@ -110,22 +110,33 @@ Token names in `tokens.json` match the `Palette` fields, with `-` for `_`
   it).
 
 **Motion**
-- Short and quiet: `theme::MOTION_SECS` (0.15 s). Things that appear use
-  `theme::ease_out` (cubic-bezier(0.23, 1, 0.32, 1)) through
-  `theme::ease_since`; things that move across the screen use
-  `theme::ease_in_out` (cubic-bezier(0.77, 0, 0.175, 1)). Fade in and move
-  at most 6px; never bounce or slide whole screens.
-- Used for: a new view or tab, the tab bar's ink block, and menus, which
-  grow from 97% out of the button that opened them (`theme::grow_layer`).
-  The popup itself opens with no animation, since it opens many times a day.
-- Nothing animates after a key press: keyboard changes show at once.
+- Navigation (tabs, screens, the Settings menu) uses one critically damped
+  spring, `theme::spring` over `theme::NAV_SECS` (0.35 s) through
+  `theme::settle_since`: it moves most of the way in the first 0.1 s and
+  settles with no bounce. The tab ink block, the Settings menu's pill and
+  the content all finish together.
+- New content never starts invisible: it fades from 35% (`theme::fade_in`)
+  and rises at most 6px, so no blank frame shows between two views.
+- Labels on the tab ink block are drawn twice and clipped to the block, so
+  their colour changes exactly where the block is.
+- Menus still use `theme::MOTION_SECS` (0.15 s) with `theme::ease_out`,
+  growing from 97% out of the button that opened them
+  (`theme::grow_layer`). The popup itself opens with no animation, since it
+  opens many times a day.
+- Changes made from the keyboard (opening a screen or a menu) show at once;
+  switching tabs moves either way.
 - Reduce motion (`theme::reduce_motion`) keeps fades and drops slides and
   growth; use `theme::travel` and `theme::appear_scale` so it is respected.
 - Pressable things pull in by `theme::PRESS_INSET` while pressed.
 - Native dialogs stay as they are.
 
+**Type**
+- Seven sizes only, in `theme::size`: CAPTION 11.5, SECONDARY 12.5,
+  CALLOUT 13.5, BODY 14, HEADLINE 15, TITLE 20, LARGE 22. Use a constant,
+  never a number.
+
 **Icons**
-- Painted in code in `theme.rs`, 16px, 1.3–1.7px strokes. No icon font, no
+- Painted in code in `theme.rs`, 16px, one thin `theme::ICON_STROKE` (1.25px) stroke. No icon font, no
   emoji in the UI.
 
 ## Checklist before you merge a UI change

@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+Changed
+- Navigation feels smoother. Tabs, screens and the Settings menu now move
+  with one soft spring (0.35 s, no bounce) that does most of its travel in
+  the first tenth of a second, and the content finishes at the same moment
+  as the tab block.
+- No more blank frame when switching tabs or screens: new content starts
+  partly visible and fades in.
+- Tab labels change colour exactly where the sliding block is, so a label
+  no longer turns white on a white background mid-slide.
+- The Settings side menu has a pill that slides to the picked page, and the
+  page fades and rises into place.
+- A softer, Apple-like look: the selected row is a rounded tinted panel
+  instead of a grey row with a green bar, row dividers are gone, icons use
+  a thinner stroke, and Rounded corners are larger (20px window, 14px
+  cards).
+- Text uses seven sizes instead of about twenty, so headings, body text and
+  captions read more clearly.
+
 ## v0.0.9 — Undoable delete, springy tabs and a calmer new note
 
 Changed
