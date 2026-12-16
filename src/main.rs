@@ -230,6 +230,12 @@ fn main() {
             let (primary, secondary) = store.settings.custom_colors();
             theme::set_custom(primary, secondary);
             theme::set_corners(store.settings.corner_style);
+            theme::set_reduce_motion(
+                store
+                    .settings
+                    .reduce_motion
+                    .unwrap_or_else(win32::system_reduces_motion),
+            );
             theme::apply(&ctx);
             if let Some(own) = own_window {
                 win32::style_popup_window(own);

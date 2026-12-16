@@ -8,8 +8,6 @@
   "Write your note…": "तुमची नोट लिहा…",
   "Untitled note": "शीर्षक नसलेली नोट",
   "Note saved": "नोट जतन केली",
-  "Note deleted": "नोट हटवली",
-  "Delete note \"{0}\"?": "नोट \"{0}\" हटवायची?",
   "Copy": "कॉपी",
   "Unpinned": "पिन काढली",
   "Changes are kept when you leave the editor; Cancel discards them.": "एडिटर सोडल्यावर बदल राहतात; रद्द करा ते काढून टाकते.",
@@ -81,10 +79,8 @@
   "Default": "डीफॉल्ट",
   "Default: {0}": "डीफॉल्ट: {0}",
   "Delete": "हटवा",
-  "Delete (pinned)": "हटवा (पिन केलेले)",
   "Delete all unpinned entries?": "अनपिन केलेल्या सर्व नोंदी हटवायच्या?",
   "Delete all unpinned history entries?\nPinned entries are kept.": "अनपिन केलेल्या सर्व इतिहास नोंदी हटवायच्या?\nपिन केलेल्या नोंदी ठेवल्या जातील.",
-  "Delete pinned entry \"{0}\"?": "पिन केलेली नोंद \"{0}\" हटवायची?",
   "Disk usage: {0}": "डिस्क वापर: {0}",
   "Downloading update…": "अद्ययावत डाउनलोड होत आहे…",
   "Edit": "संपादित करा",
@@ -319,5 +315,12 @@
   "Could not export notes: {0}": "नोट्स निर्यात करता आल्या नाहीत: {0}",
   "Imported {0} notes": "{0} नोट्स आयात केल्या",
   "Imported {0} notes. {1} files could not be read.": "{0} नोट्स आयात केल्या. {1} फाइल्स वाचता आल्या नाहीत.",
-  "Could not open the file picker: {0}": "फाइल निवड उघडता आली नाही: {0}"
+  "Could not open the file picker: {0}": "फाइल निवड उघडता आली नाही: {0}",
+  "Deleted \"{0}\"": "\"{0}\" हटवले",
+  "Restored": "परत आणले",
+  "Motion": "हालचाल",
+  "Reduce motion": "हालचाल कमी करा",
+  "Things fade but don't slide or grow. Follows your system setting.": "गोष्टी हळूच दिसतात, पण सरकत किंवा मोठ्या होत नाहीत. तुमच्या सिस्टम सेटिंगनुसार.",
+  "Things fade but don't slide or grow.": "गोष्टी हळूच दिसतात, पण सरकत किंवा मोठ्या होत नाहीत.",
+  "Follow system setting": "सिस्टम सेटिंग वापरा"
 }

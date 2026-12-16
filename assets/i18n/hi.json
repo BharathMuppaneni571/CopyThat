@@ -8,8 +8,6 @@
   "Write your note…": "अपना नोट लिखें…",
   "Untitled note": "बिना शीर्षक का नोट",
   "Note saved": "नोट सहेजा गया",
-  "Note deleted": "नोट हटाया गया",
-  "Delete note \"{0}\"?": "नोट \"{0}\" हटाएँ?",
   "Copy": "कॉपी करें",
   "Unpinned": "पिन हटाया गया",
   "Changes are kept when you leave the editor; Cancel discards them.": "एडिटर छोड़ने पर बदलाव सहेजे रहते हैं; रद्द करें उन्हें हटा देता है।",
@@ -81,10 +79,8 @@
   "Default": "डिफ़ॉल्ट",
   "Default: {0}": "डिफ़ॉल्ट: {0}",
   "Delete": "हटाएँ",
-  "Delete (pinned)": "हटाएँ (पिन की हुई)",
   "Delete all unpinned entries?": "सभी अनपिन प्रविष्टियाँ हटाएँ?",
   "Delete all unpinned history entries?\nPinned entries are kept.": "इतिहास की सभी अनपिन प्रविष्टियाँ हटाएँ?\nपिन की गई प्रविष्टियाँ रहेंगी।",
-  "Delete pinned entry \"{0}\"?": "पिन की गई प्रविष्टि \"{0}\" हटाएँ?",
   "Disk usage: {0}": "डिस्क उपयोग: {0}",
   "Downloading update…": "अपडेट डाउनलोड हो रहा है…",
   "Edit": "संपादित करें",
@@ -319,5 +315,12 @@
   "Could not export notes: {0}": "नोट्स निर्यात नहीं हो सके: {0}",
   "Imported {0} notes": "{0} नोट्स आयात किए गए",
   "Imported {0} notes. {1} files could not be read.": "{0} नोट्स आयात किए गए। {1} फ़ाइलें पढ़ी नहीं जा सकीं।",
-  "Could not open the file picker: {0}": "फ़ाइल चुनने वाला नहीं खुल सका: {0}"
+  "Could not open the file picker: {0}": "फ़ाइल चुनने वाला नहीं खुल सका: {0}",
+  "Deleted \"{0}\"": "\"{0}\" हटाया गया",
+  "Restored": "वापस लाया गया",
+  "Motion": "गति",
+  "Reduce motion": "गति कम करें",
+  "Things fade but don't slide or grow. Follows your system setting.": "चीज़ें धीरे-धीरे दिखती हैं, पर खिसकती या बढ़ती नहीं। आपकी सिस्टम सेटिंग के अनुसार।",
+  "Things fade but don't slide or grow.": "चीज़ें धीरे-धीरे दिखती हैं, पर खिसकती या बढ़ती नहीं।",
+  "Follow system setting": "सिस्टम सेटिंग अपनाएँ"
 }

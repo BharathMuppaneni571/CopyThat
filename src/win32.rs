@@ -39,6 +39,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_RESTORE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WM_NCCALCSIZE,
 };
+use windows::Win32::UI::WindowsAndMessaging::{
+    SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+};
 use windows::core::{PCWSTR, w};
 
 /// A window handle that can be sent between threads. Stored as an integer
@@ -578,6 +581,24 @@ pub fn apps_use_light_theme() -> bool {
         )
     };
     rc != ERROR_SUCCESS || value != 0
+}
+
+/// Whether "Animation effects" is off in Settings → Accessibility → Visual
+/// effects. False when it can't be read.
+pub fn system_reduces_motion() -> bool {
+    // A Win32 BOOL is a 32-bit integer; non-zero means animations are on.
+    let mut on: u32 = 1;
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL to the pointer,
+    // which points at `on` for the length of the call.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(&mut on as *mut u32 as *mut c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_ok() && on == 0
 }
 
 // ---------------------------------------------------------- start with Windows

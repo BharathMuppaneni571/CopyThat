@@ -295,6 +295,17 @@ pub fn apps_use_light_theme() -> bool {
     taskbar_is_light()
 }
 
+/// Whether "Reduce motion" is on in System Settings → Accessibility →
+/// Display. False when it can't be read.
+pub fn system_reduces_motion() -> bool {
+    std::process::Command::new("defaults")
+        .args(["read", "com.apple.universalaccess", "reduceMotion"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "1")
+}
+
 // ---------------------------------------------------------- start at login
 
 pub const AUTOSTART_ARG: &str = "--autostart";

@@ -8,8 +8,6 @@
   "Write your note…": "તમારી નોંધ લખો…",
   "Untitled note": "શીર્ષક વિનાની નોંધ",
   "Note saved": "નોંધ સાચવી",
-  "Note deleted": "નોંધ કાઢી",
-  "Delete note \"{0}\"?": "નોંધ \"{0}\" કાઢવી છે?",
   "Copy": "કૉપિ",
   "Unpinned": "પિન કાઢી",
   "Changes are kept when you leave the editor; Cancel discards them.": "એડિટર છોડતાં ફેરફારો રહે છે; રદ કરો તેમને કાઢી નાખે છે.",
@@ -81,10 +79,8 @@
   "Default": "ડિફોલ્ટ",
   "Default: {0}": "ડિફોલ્ટ: {0}",
   "Delete": "કાઢી નાખો",
-  "Delete (pinned)": "કાઢી નાખો (પિન કરેલ)",
   "Delete all unpinned entries?": "અનપિન કરેલ બધી એન્ટ્રીઓ કાઢી નાખવી?",
   "Delete all unpinned history entries?\nPinned entries are kept.": "અનપિન કરેલ બધી ઇતિહાસ એન્ટ્રીઓ કાઢી નાખવી?\nપિન કરેલ એન્ટ્રીઓ રાખવામાં આવશે.",
-  "Delete pinned entry \"{0}\"?": "પિન કરેલ એન્ટ્રી \"{0}\" કાઢી નાખવી?",
   "Disk usage: {0}": "ડિસ્ક વપરાશ: {0}",
   "Downloading update…": "અપડેટ ડાઉનલોડ થઈ રહ્યું છે…",
   "Edit": "ફેરફાર કરો",
@@ -319,5 +315,12 @@
   "Could not export notes: {0}": "નોંધો નિકાસ થઈ શકી નહીં: {0}",
   "Imported {0} notes": "{0} નોંધો આયાત કરી",
   "Imported {0} notes. {1} files could not be read.": "{0} નોંધો આયાત કરી. {1} ફાઇલો વાંચી શકાઈ નહીં.",
-  "Could not open the file picker: {0}": "ફાઇલ પસંદગી ખોલી શકાઈ નહીં: {0}"
+  "Could not open the file picker: {0}": "ફાઇલ પસંદગી ખોલી શકાઈ નહીં: {0}",
+  "Deleted \"{0}\"": "\"{0}\" કાઢી નાખ્યું",
+  "Restored": "પાછું લાવ્યું",
+  "Motion": "ગતિ",
+  "Reduce motion": "ગતિ ઓછી કરો",
+  "Things fade but don't slide or grow. Follows your system setting.": "વસ્તુઓ ધીમેથી દેખાય છે, પણ સરકતી કે મોટી થતી નથી. તમારા સિસ્ટમ સેટિંગને અનુસરે છે.",
+  "Things fade but don't slide or grow.": "વસ્તુઓ ધીમેથી દેખાય છે, પણ સરકતી કે મોટી થતી નથી.",
+  "Follow system setting": "સિસ્ટમ સેટિંગ અનુસરો"
 }

@@ -8,8 +8,6 @@
   "Write your note…": "Schreibe deine Notiz…",
   "Untitled note": "Notiz ohne Titel",
   "Note saved": "Notiz gespeichert",
-  "Note deleted": "Notiz gelöscht",
-  "Delete note \"{0}\"?": "Notiz „{0}“ löschen?",
   "Copy": "Kopieren",
   "Unpinned": "Losgelöst",
   "Changes are kept when you leave the editor; Cancel discards them.": "Änderungen bleiben beim Verlassen des Editors erhalten; Abbrechen verwirft sie.",
@@ -81,10 +79,8 @@
   "Default": "Standard",
   "Default: {0}": "Standard: {0}",
   "Delete": "Löschen",
-  "Delete (pinned)": "Löschen (angeheftet)",
   "Delete all unpinned entries?": "Alle nicht angehefteten Einträge löschen?",
   "Delete all unpinned history entries?\nPinned entries are kept.": "Alle nicht angehefteten Einträge im Verlauf löschen?\nAngeheftete Einträge bleiben erhalten.",
-  "Delete pinned entry \"{0}\"?": "Angehefteten Eintrag \"{0}\" löschen?",
   "Disk usage: {0}": "Speichernutzung: {0}",
   "Downloading update…": "Update wird heruntergeladen…",
   "Edit": "Bearbeiten",
@@ -319,5 +315,12 @@
   "Could not export notes: {0}": "Notizen konnten nicht exportiert werden: {0}",
   "Imported {0} notes": "{0} Notizen importiert",
   "Imported {0} notes. {1} files could not be read.": "{0} Notizen importiert. {1} Dateien konnten nicht gelesen werden.",
-  "Could not open the file picker: {0}": "Die Dateiauswahl konnte nicht geöffnet werden: {0}"
+  "Could not open the file picker: {0}": "Die Dateiauswahl konnte nicht geöffnet werden: {0}",
+  "Deleted \"{0}\"": "„{0}“ gelöscht",
+  "Restored": "Wiederhergestellt",
+  "Motion": "Bewegung",
+  "Reduce motion": "Bewegung reduzieren",
+  "Things fade but don't slide or grow. Follows your system setting.": "Elemente blenden ein, gleiten oder wachsen aber nicht. Folgt deiner Systemeinstellung.",
+  "Things fade but don't slide or grow.": "Elemente blenden ein, gleiten oder wachsen aber nicht.",
+  "Follow system setting": "Systemeinstellung verwenden"
 }

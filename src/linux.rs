@@ -364,6 +364,18 @@ pub fn apps_use_light_theme() -> bool {
     taskbar_is_light()
 }
 
+/// Whether the desktop asks apps for fewer animations: GNOME's (and most
+/// GTK desktops') "enable-animations" switched off. False when it can't be
+/// read.
+pub fn system_reduces_motion() -> bool {
+    std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "false")
+}
+
 // ---------------------------------------------------------- start with login
 
 /// Autostart flag for Linux.

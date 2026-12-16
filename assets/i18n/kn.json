@@ -8,8 +8,6 @@
   "Write your note…": "ನಿಮ್ಮ ಟಿಪ್ಪಣಿ ಬರೆಯಿರಿ…",
   "Untitled note": "ಶೀರ್ಷಿಕೆ ಇಲ್ಲದ ಟಿಪ್ಪಣಿ",
   "Note saved": "ಟಿಪ್ಪಣಿ ಉಳಿಸಲಾಗಿದೆ",
-  "Note deleted": "ಟಿಪ್ಪಣಿ ಅಳಿಸಲಾಗಿದೆ",
-  "Delete note \"{0}\"?": "ಟಿಪ್ಪಣಿ \"{0}\" ಅಳಿಸುವುದೇ?",
   "Copy": "ನಕಲಿಸಿ",
   "Unpinned": "ಪಿನ್ ತೆಗೆಯಲಾಗಿದೆ",
   "Changes are kept when you leave the editor; Cancel discards them.": "ಎಡಿಟರ್ ಬಿಟ್ಟಾಗ ಬದಲಾವಣೆಗಳು ಉಳಿಯುತ್ತವೆ; ರದ್ದುಮಾಡಿ ಅವುಗಳನ್ನು ತೆಗೆದುಹಾಕುತ್ತದೆ.",
@@ -81,10 +79,8 @@
   "Default": "ಡಿಫಾಲ್ಟ್",
   "Default: {0}": "ಡಿಫಾಲ್ಟ್: {0}",
   "Delete": "ಅಳಿಸಿ",
-  "Delete (pinned)": "ಅಳಿಸಿ (ಪಿನ್ ಮಾಡಲಾಗಿದೆ)",
   "Delete all unpinned entries?": "ಅನ್‌ಪಿನ್ ಮಾಡಿದ ಎಲ್ಲಾ ನಮೂದುಗಳನ್ನು ಅಳಿಸಬೇಕೇ?",
   "Delete all unpinned history entries?\nPinned entries are kept.": "ಅನ್‌ಪಿನ್ ಮಾಡಿದ ಎಲ್ಲಾ ಇತಿಹಾಸ ನಮೂದುಗಳನ್ನು ಅಳಿಸಬೇಕೇ?\nಪಿನ್ ಮಾಡಿದ ನಮೂದುಗಳು ಉಳಿಯುತ್ತವೆ.",
-  "Delete pinned entry \"{0}\"?": "ಪಿನ್ ಮಾಡಿದ ನಮೂದು \"{0}\" ಅಳಿಸಬೇಕೇ?",
   "Disk usage: {0}": "ಡಿಸ್ಕ್ ಬಳಕೆ: {0}",
   "Downloading update…": "ನವೀಕರಣ ಡೌನ್‌ಲೋಡ್ ಆಗುತ್ತಿದೆ…",
   "Edit": "ಸಂಪಾದಿಸಿ",
@@ -319,5 +315,12 @@
   "Could not export notes: {0}": "ಟಿಪ್ಪಣಿಗಳನ್ನು ರಫ್ತು ಮಾಡಲಾಗಲಿಲ್ಲ: {0}",
   "Imported {0} notes": "{0} ಟಿಪ್ಪಣಿಗಳನ್ನು ಆಮದು ಮಾಡಲಾಗಿದೆ",
   "Imported {0} notes. {1} files could not be read.": "{0} ಟಿಪ್ಪಣಿಗಳನ್ನು ಆಮದು ಮಾಡಲಾಗಿದೆ. {1} ಫೈಲ್‌ಗಳನ್ನು ಓದಲಾಗಲಿಲ್ಲ.",
-  "Could not open the file picker: {0}": "ಫೈಲ್ ಆಯ್ಕೆ ತೆರೆಯಲಾಗಲಿಲ್ಲ: {0}"
+  "Could not open the file picker: {0}": "ಫೈಲ್ ಆಯ್ಕೆ ತೆರೆಯಲಾಗಲಿಲ್ಲ: {0}",
+  "Deleted \"{0}\"": "\"{0}\" ಅಳಿಸಲಾಗಿದೆ",
+  "Restored": "ಮರಳಿ ತರಲಾಗಿದೆ",
+  "Motion": "ಚಲನೆ",
+  "Reduce motion": "ಚಲನೆ ಕಡಿಮೆ ಮಾಡಿ",
+  "Things fade but don't slide or grow. Follows your system setting.": "ವಿಷಯಗಳು ಮೆಲ್ಲಗೆ ಕಾಣಿಸುತ್ತವೆ, ಆದರೆ ಜಾರುವುದಿಲ್ಲ ಅಥವಾ ದೊಡ್ಡದಾಗುವುದಿಲ್ಲ. ನಿಮ್ಮ ಸಿಸ್ಟಮ್ ಸೆಟ್ಟಿಂಗ್ ಅನುಸರಿಸುತ್ತದೆ.",
+  "Things fade but don't slide or grow.": "ವಿಷಯಗಳು ಮೆಲ್ಲಗೆ ಕಾಣಿಸುತ್ತವೆ, ಆದರೆ ಜಾರುವುದಿಲ್ಲ ಅಥವಾ ದೊಡ್ಡದಾಗುವುದಿಲ್ಲ.",
+  "Follow system setting": "ಸಿಸ್ಟಮ್ ಸೆಟ್ಟಿಂಗ್ ಅನುಸರಿಸಿ"
 }

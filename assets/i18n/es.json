@@ -8,8 +8,6 @@
   "Write your note…": "Escribe tu nota…",
   "Untitled note": "Nota sin título",
   "Note saved": "Nota guardada",
-  "Note deleted": "Nota eliminada",
-  "Delete note \"{0}\"?": "¿Eliminar la nota \"{0}\"?",
   "Copy": "Copiar",
   "Unpinned": "Desfijado",
   "Changes are kept when you leave the editor; Cancel discards them.": "Los cambios se guardan al salir del editor; Cancelar los descarta.",
@@ -81,10 +79,8 @@
   "Default": "Predeterminado",
   "Default: {0}": "Predeterminado: {0}",
   "Delete": "Eliminar",
-  "Delete (pinned)": "Eliminar (fijada)",
   "Delete all unpinned entries?": "¿Eliminar todas las entradas no fijadas?",
   "Delete all unpinned history entries?\nPinned entries are kept.": "¿Eliminar todas las entradas no fijadas del historial?\nLas entradas fijadas se conservan.",
-  "Delete pinned entry \"{0}\"?": "¿Eliminar la entrada fijada \"{0}\"?",
   "Disk usage: {0}": "Uso de disco: {0}",
   "Downloading update…": "Descargando actualización…",
   "Edit": "Editar",
@@ -319,5 +315,12 @@
   "Could not export notes: {0}": "No se pudieron exportar las notas: {0}",
   "Imported {0} notes": "Se importaron {0} notas",
   "Imported {0} notes. {1} files could not be read.": "Se importaron {0} notas. No se pudieron leer {1} archivos.",
-  "Could not open the file picker: {0}": "No se pudo abrir el selector de archivos: {0}"
+  "Could not open the file picker: {0}": "No se pudo abrir el selector de archivos: {0}",
+  "Deleted \"{0}\"": "Se eliminó «{0}»",
+  "Restored": "Restaurado",
+  "Motion": "Movimiento",
+  "Reduce motion": "Reducir movimiento",
+  "Things fade but don't slide or grow. Follows your system setting.": "Los elementos aparecen con un fundido, sin deslizarse ni crecer. Sigue la configuración del sistema.",
+  "Things fade but don't slide or grow.": "Los elementos aparecen con un fundido, sin deslizarse ni crecer.",
+  "Follow system setting": "Usar la configuración del sistema"
 }

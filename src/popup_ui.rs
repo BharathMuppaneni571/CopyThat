@@ -29,6 +29,12 @@ const TOOLTIP_CHARS: usize = 1000;
 const TOOLTIP_LINES: f32 = 4.0;
 const TOOLTIP_W: f32 = 360.0;
 const STATUS_TTL: Duration = Duration::from_secs(5);
+/// How long a delete can be undone. The clock stops while the pointer is
+/// over the Undo toast.
+const UNDO_TTL: Duration = Duration::from_secs(5);
+/// After a row preview was on screen, the next row's preview shows at once
+/// for this long (no wait, no fade).
+const PREVIEW_WARM: Duration = Duration::from_millis(500);
 /// Displayed thumbnail size limits (F2.4: about 64 px high).
 const THUMB_MAX_H: f32 = 64.0;
 const THUMB_MAX_W: f32 = 160.0;
@@ -64,11 +70,23 @@ enum Section {
     History,
 }
 
-/// Waiting for the user to confirm a delete.
+/// An entry or note that was just deleted: it is hidden from the list and
+/// removed for good once its Undo toast runs out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PendingDelete {
     Entry(Uuid),
     Note(Uuid),
+}
+
+/// The Undo toast of the latest delete.
+struct Removal {
+    target: PendingDelete,
+    /// Its title, for "Deleted \"…\"".
+    title: String,
+    /// Time left to undo; it only runs down while the toast is not hovered.
+    left: Duration,
+    /// The last frame the clock was looked at.
+    ticked: Instant,
 }
 
 /// Tabs of the list view. Pinned shows notes and copied items in separate
@@ -463,6 +481,9 @@ struct HoverPreview {
     /// The row's rectangle this frame; the preview is attached to it.
     row: egui::Rect,
     since: Instant,
+    /// Another preview was showing a moment ago: this one skips the wait
+    /// and the fade, so moving down the list reads each row at once.
+    instant: bool,
 }
 
 /// The color and labels menu of a note, under its tag button. Changes
@@ -515,13 +536,16 @@ pub struct PopupUi {
     /// The selected row's rectangle last frame (the keyboard's anchor).
     selected_rect: Option<egui::Rect>,
     scroll_to_selected: bool,
-    pending_delete: Option<PendingDelete>,
+    /// The latest delete, still undoable.
+    removal: Option<Removal>,
+    /// Deletes whose Undo ran out (or was replaced): carried out next frame.
+    finished_removals: Vec<UiAction>,
     status: Option<(String, Instant)>,
     select_id_after_refresh: Option<Uuid>,
     // Rows for the active tab (or the search), keyed by (history
     // generation, notes generation, query, tab, archived view), plus every
     // tab's count.
-    cache_key: Option<(u64, u64, String, Tab, bool)>,
+    cache_key: Option<(u64, u64, String, Tab, bool, Option<PendingDelete>)>,
     cache: Vec<Row>,
     tab_counts: [usize; 3],
     /// The Notes tab shows archived notes instead of the others.
@@ -530,15 +554,19 @@ pub struct PopupUi {
     // Hover preview of a text row, and where it was drawn last frame.
     preview: Option<HoverPreview>,
     preview_rect: Option<egui::Rect>,
+    /// When a preview was last on screen (see [`PREVIEW_WARM`]).
+    preview_seen: Option<Instant>,
     // Thumbnail textures by image file name (None = failed to load).
     thumbs: HashMap<String, Option<egui::TextureHandle>>,
     // CopyThat logo for the header, with the mode it was loaded for.
     logo: Option<(bool, egui::TextureHandle)>,
-    // Motion: when the popup opened, and when the current screen (view and
-    // tab) appeared. None replays the motion on the next frame.
-    opened_at: Option<f64>,
+    // Motion: when the current view and screen (view and tab) appeared.
+    // None replays the motion on the next frame.
     view_shown: Option<(View, f64)>,
     screen_shown: Option<((View, Tab), f64)>,
+    /// The last input was a key rather than a click: what it changes
+    /// appears at once, with no motion.
+    keyboard_last: bool,
 }
 
 impl PopupUi {
@@ -562,7 +590,8 @@ impl PopupUi {
             paste_menu: None,
             selected_rect: None,
             scroll_to_selected: false,
-            pending_delete: None,
+            removal: None,
+            finished_removals: Vec::new(),
             status: None,
             select_id_after_refresh: None,
             cache_key: None,
@@ -572,21 +601,20 @@ impl PopupUi {
             archived_count: 0,
             preview: None,
             preview_rect: None,
+            preview_seen: None,
             thumbs: HashMap::new(),
             logo: None,
-            opened_at: None,
             view_shown: None,
             screen_shown: None,
+            keyboard_last: false,
         }
     }
 
     /// Reset transient state when the popup opens.
     pub fn on_open(&mut self, view: View) {
         self.view = view;
-        self.opened_at = None;
         self.query.clear();
         self.selected = 0;
-        self.pending_delete = None;
         self.scroll_to_selected = true;
         self.focus_search = view == View::List;
         self.focus_editor = view == View::AddEntry;
@@ -598,6 +626,11 @@ impl PopupUi {
         self.paste_menu = None;
         self.show_archived = false;
         self.close_preview();
+        // It opens from a hotkey many times a day, so it shows at once,
+        // like whatever the hotkey opened it on.
+        self.keyboard_last = true;
+        self.view_shown = None;
+        self.screen_shown = None;
     }
 
     /// Quick-note hotkey: straight into a new note; Esc or Save keeps it and
@@ -646,7 +679,6 @@ impl PopupUi {
             self.tab = tab;
             self.query.clear();
             self.selected = 0;
-            self.pending_delete = None;
             self.close_preview();
         }
         self.scroll_to_selected = true;
@@ -662,12 +694,17 @@ impl PopupUi {
             self.query.clone(),
             self.tab,
             self.show_archived,
+            self.removal.as_ref().map(|r| r.target),
         );
         if self.cache_key.as_ref() == Some(&key) {
             return;
         }
-        let entries = store::filter_indices(&store.entries, &self.query);
-        let note_hits = notes::filter_notes(&notes.notes, &self.query);
+        // A deleted row is hidden at once, while its Undo is still on.
+        let hidden = key.5;
+        let mut entries = store::filter_indices(&store.entries, &self.query);
+        entries.retain(|&i| hidden != Some(PendingDelete::Entry(store.entries[i].id)));
+        let mut note_hits = notes::filter_notes(&notes.notes, &self.query);
+        note_hits.retain(|&i| hidden != Some(PendingDelete::Note(notes.notes[i].id)));
         let archived = |i: usize| notes.notes[i].archived;
         let pinned_notes = note_hits
             .iter()
@@ -746,7 +783,6 @@ impl PopupUi {
         self.editor = note.map(|n| n.text.clone()).unwrap_or_default();
         self.view = View::NoteEditor;
         self.focus_editor = true;
-        self.pending_delete = None;
         self.close_preview();
     }
 
@@ -777,16 +813,17 @@ impl PopupUi {
             self.settings_panel.close_preview();
         }
         self.refresh_cache(data.store, data.notes);
+        self.note_input_kind(&ctx);
         self.handle_keys(&ctx, data, &mut actions);
 
-        // Motion: the popup fades in when it opens; a new view fades in
-        // below the header, and a new tab's list fades in and rises 6 px
-        // into place while the tab bar's ink block slides over.
-        let now = ctx.input(|i| i.time);
-        let opened = *self.opened_at.get_or_insert(now);
-        let view_at = since_changed(&mut self.view_shown, self.view, now);
-        let screen_at = since_changed(&mut self.screen_shown, (self.view, self.tab), now);
-        ui.multiply_opacity(theme::ease_since(&ctx, opened, theme::MOTION_SECS));
+        // Motion: the popup itself appears at once (it opens from a hotkey
+        // many times a day). After a click, a new view fades in below the
+        // header, and a new tab's list fades in and rises 6 px into place
+        // while the tab bar's ink block slides over. After a key, all of
+        // that happens at once.
+        let start = motion_start(&ctx, self.keyboard_last);
+        let view_at = since_changed(&mut self.view_shown, self.view, start);
+        let screen_at = since_changed(&mut self.screen_shown, (self.view, self.tab), start);
         let e_view = theme::ease_since(&ctx, view_at, theme::MOTION_SECS);
         let e_screen = theme::ease_since(&ctx, screen_at, theme::MOTION_SECS);
 
@@ -799,7 +836,7 @@ impl PopupUi {
         }
         // Already faded by `e_view` when the whole view is new.
         ui.multiply_opacity(if e_view < 1.0 { 1.0 } else { e_screen });
-        ui.add_space(6.0 * (1.0 - e_screen));
+        ui.add_space(theme::travel(6.0, e_screen));
         self.status_lines(ui, data, &mut actions);
         match self.view {
             View::List => self.list(ui, data, &mut actions),
@@ -836,12 +873,49 @@ impl PopupUi {
             self.paste_menu = None;
         }
         self.about.show(&ctx);
+        actions.append(&mut self.finished_removals);
         actions
+    }
+
+    /// Delete an entry or note the undoable way: hide it now, show the Undo
+    /// toast, and remove it for good when that runs out. An earlier delete
+    /// still waiting is carried out now, so only the latest can be undone.
+    fn start_removal(&mut self, target: PendingDelete, title: String) {
+        if let Some(prev) = self.removal.take() {
+            self.finished_removals.push(prev.target.action());
+        }
+        self.removal = Some(Removal {
+            target,
+            title,
+            left: UNDO_TTL,
+            ticked: Instant::now(),
+        });
+        self.status = None;
+        self.close_preview();
+    }
+
+    /// Bring the latest deleted entry or note back.
+    fn undo_removal(&mut self) {
+        if let Some(r) = self.removal.take() {
+            let id = match r.target {
+                PendingDelete::Entry(id) | PendingDelete::Note(id) => id,
+            };
+            self.select_id_after_refresh = Some(id);
+            self.scroll_to_selected = true;
+            self.set_status(t("Restored"));
+        }
+    }
+
+    /// The delete still waiting on its Undo, to carry out now: the popup is
+    /// closing (or the app quitting), and Undo goes with it.
+    pub fn take_removal(&mut self) -> Option<UiAction> {
+        self.removal.take().map(|r| r.target.action())
     }
 
     /// The reminder menu under the bell: presets, a custom timer and
     /// removal, and a second page to pick a date and time.
     fn reminder_menu_ui(&mut self, ctx: &egui::Context, out: &mut Vec<UiAction>) {
+        let keyed = self.keyboard_last;
         let Some(menu) = &mut self.reminder_menu else {
             return;
         };
@@ -854,15 +928,14 @@ impl PopupUi {
         let mut chosen: Option<Option<chrono::DateTime<Utc>>> = None;
         // Only the picker sets a repeat; presets and the timer are once.
         let mut chosen_repeat: Option<RepeatEvery> = None;
-        // Fades in and drops into place from just under the bell.
-        let since = *menu.shown_at.get_or_insert_with(|| ctx.input(|i| i.time));
+        // Fades in and grows from the bell (at once after a key).
+        let since = *menu
+            .shown_at
+            .get_or_insert_with(|| motion_start(ctx, keyed));
         let e = theme::ease_since(ctx, since, theme::MOTION_SECS);
         let area = egui::Area::new(egui::Id::unique("copythat-reminder-menu"))
             .order(egui::Order::Foreground)
-            .fixed_pos(pos2(
-                menu.anchor.right() - w,
-                menu.anchor.bottom() + 4.0 - 6.0 * (1.0 - e),
-            ))
+            .fixed_pos(pos2(menu.anchor.right() - w, menu.anchor.bottom() + 4.0))
             .constrain(true)
             .fade_in(false)
             .show(ctx, |ui| {
@@ -1068,6 +1141,13 @@ impl PopupUi {
                         }
                     });
             });
+        theme::grow_layer(
+            ctx,
+            area.response.layer_id,
+            area.response.rect,
+            menu.anchor.center(),
+            e,
+        );
         let anchor = menu.anchor;
         let id = menu.id;
         let clicked_outside = ctx.input(|i| {
@@ -1093,12 +1173,15 @@ impl PopupUi {
         data: &PopupData<'_>,
         out: &mut Vec<UiAction>,
     ) {
+        let keyed = self.keyboard_last;
         let Some(menu) = &mut self.label_menu else {
             return;
         };
         let c = theme::p();
         let w: f32 = 248.0;
-        let since = *menu.shown_at.get_or_insert_with(|| ctx.input(|i| i.time));
+        let since = *menu
+            .shown_at
+            .get_or_insert_with(|| motion_start(ctx, keyed));
         let e = theme::ease_since(ctx, since, theme::MOTION_SECS);
         // Labels used on any note, plus ones just added to this note.
         let mut all = data.notes.all_labels();
@@ -1111,10 +1194,7 @@ impl PopupUi {
         let mut labels_changed = false;
         let area = egui::Area::new(egui::Id::unique("copythat-label-menu"))
             .order(egui::Order::Foreground)
-            .fixed_pos(pos2(
-                menu.anchor.right() - w,
-                menu.anchor.bottom() + 4.0 - 6.0 * (1.0 - e),
-            ))
+            .fixed_pos(pos2(menu.anchor.right() - w, menu.anchor.bottom() + 4.0))
             .constrain(true)
             .fade_in(false)
             .show(ctx, |ui| {
@@ -1259,6 +1339,13 @@ impl PopupUi {
                         }
                     });
             });
+        theme::grow_layer(
+            ctx,
+            area.response.layer_id,
+            area.response.rect,
+            menu.anchor.center(),
+            e,
+        );
         let (anchor, id) = (menu.anchor, menu.id);
         if color_changed {
             out.push(UiAction::SetNoteColor(id, menu.color));
@@ -1296,6 +1383,7 @@ impl PopupUi {
         data: &PopupData<'_>,
         out: &mut Vec<UiAction>,
     ) {
+        let keyed = self.keyboard_last;
         let Some(menu) = &mut self.paste_menu else {
             return;
         };
@@ -1318,7 +1406,9 @@ impl PopupUi {
         let c = theme::p();
         let w: f32 = 200.0;
         let now = ctx.input(|i| i.time);
-        let since = *menu.shown_at.get_or_insert(now);
+        let since = *menu
+            .shown_at
+            .get_or_insert_with(|| motion_start(ctx, keyed));
         let e = theme::ease_since(ctx, since, theme::MOTION_SECS);
         // From a right click the menu opens at the pointer; from the
         // keyboard it opens under the row, at its right edge.
@@ -1330,7 +1420,7 @@ impl PopupUi {
         let mut chosen = None;
         let area = egui::Area::new(egui::Id::unique("copythat-paste-menu"))
             .order(egui::Order::Foreground)
-            .fixed_pos(pos - vec2(0.0, 6.0 * (1.0 - e)))
+            .fixed_pos(pos)
             .constrain(true)
             .fade_in(false)
             .show(ctx, |ui| {
@@ -1370,6 +1460,13 @@ impl PopupUi {
                         }
                     });
             });
+        theme::grow_layer(
+            ctx,
+            area.response.layer_id,
+            area.response.rect,
+            menu.anchor.center(),
+            e,
+        );
         let target = menu.target;
         if let Some(how) = chosen {
             out.push(UiAction::PasteAs(target, how));
@@ -1393,6 +1490,24 @@ impl PopupUi {
 
     /// List keys are consumed before widgets see them, so the search box
     /// does not also react to Enter or the arrows.
+    /// Remember whether the latest input was a key or a click, before the
+    /// keys are handled (handling takes them out of the input).
+    fn note_input_kind(&mut self, ctx: &egui::Context) {
+        let (key, click) = ctx.input(|i| {
+            (
+                i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Key { pressed: true, .. })),
+                i.pointer.any_pressed(),
+            )
+        });
+        if click {
+            self.keyboard_last = false;
+        } else if key {
+            self.keyboard_last = true;
+        }
+    }
+
     fn handle_keys(&mut self, ctx: &egui::Context, data: &PopupData<'_>, out: &mut Vec<UiAction>) {
         if self.about.open || self.settings_panel.preview_open() {
             return; // the modal handles Esc itself
@@ -1409,17 +1524,13 @@ impl PopupUi {
             return;
         }
 
-        if let Some(pending) = self.pending_delete {
-            let confirm = ctx.input_mut(|i| {
-                i.consume_key(Modifiers::NONE, Key::Delete)
-                    || i.consume_key(Modifiers::NONE, Key::Enter)
-            });
-            if confirm {
-                out.push(pending.action());
-                self.pending_delete = None;
-            } else if esc {
-                self.pending_delete = None;
-            }
+        // Ctrl+Z (Cmd+Z) brings back the latest delete while its toast is
+        // up, outside the text editors, which keep it for their own undo.
+        if self.removal.is_some()
+            && matches!(self.view, View::List | View::Settings)
+            && ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z))
+        {
+            self.undo_removal();
             return;
         }
 
@@ -1495,17 +1606,16 @@ impl PopupUi {
         match self.selected_row() {
             Some(Row::Entry(i)) => {
                 let entry = &data.store.entries[i];
-                let (id, pinned) = (entry.id, entry.pinned);
+                let id = entry.id;
                 if pin {
                     out.push(UiAction::TogglePin(id));
                     self.select_id_after_refresh = Some(id);
                 }
                 if delete {
-                    if pinned {
-                        self.pending_delete = Some(PendingDelete::Entry(id)); // ask first (F7)
-                    } else {
-                        out.push(UiAction::Delete(id));
-                    }
+                    // Undoable instead of asked first (F7).
+                    let title = row_title(entry);
+                    self.start_removal(PendingDelete::Entry(id), title);
+                    return;
                 }
                 if edit && entry.kind == EntryKind::Text {
                     out.push(UiAction::EditEntry(id));
@@ -1524,7 +1634,9 @@ impl PopupUi {
                     self.select_id_after_refresh = Some(note.id);
                 }
                 if delete {
-                    self.pending_delete = Some(PendingDelete::Note(note.id));
+                    let (id, title) = (note.id, note_title(note));
+                    self.start_removal(PendingDelete::Note(id), title);
+                    return;
                 }
                 if edit || enter {
                     out.push(UiAction::OpenNote(Some(note.id)));
@@ -1746,7 +1858,8 @@ impl PopupUi {
         } else {
             self.tab.index()
         };
-        if let Some(i) = theme::segmented(ui, "popup-tabs", &refs, active) {
+        let slide = !self.keyboard_last;
+        if let Some(i) = theme::segmented_with(ui, "popup-tabs", &refs, active, slide) {
             self.set_tab(Tab::ALL[i]);
         }
     }
@@ -1774,42 +1887,7 @@ impl PopupUi {
             }
             _ => {}
         }
-        if let Some(pending) = self.pending_delete {
-            let question = match pending {
-                PendingDelete::Entry(id) => tf(
-                    "Delete pinned entry \"{0}\"?",
-                    &[&store::truncate_chars(
-                        &store.get(id).map(row_title).unwrap_or_default(),
-                        40,
-                    )],
-                ),
-                PendingDelete::Note(id) => tf(
-                    "Delete note \"{0}\"?",
-                    &[&store::truncate_chars(
-                        &data.notes.get(id).map(note_title).unwrap_or_default(),
-                        40,
-                    )],
-                ),
-            };
-            egui::Frame::new()
-                .fill(theme::p().card)
-                .corner_radius(CornerRadius::same(theme::panel_radius()))
-                .inner_margin(egui::Margin::same(8))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(question);
-                    ui.horizontal(|ui| {
-                        if ui.add(theme::danger_button(t("Delete"))).clicked() {
-                            out.push(pending.action());
-                            self.pending_delete = None;
-                        }
-                        if ui.add(theme::secondary_button(t("Cancel"))).clicked() {
-                            self.pending_delete = None;
-                        }
-                    });
-                });
-            ui.add_space(2.0);
-        }
+        self.undo_toast(ui, out);
         if let Some((msg, at)) = &self.status {
             if at.elapsed() < STATUS_TTL {
                 ui.label(
@@ -1821,6 +1899,75 @@ impl PopupUi {
             } else {
                 self.status = None;
             }
+        }
+    }
+
+    /// The Undo toast of the latest delete: "Deleted …" with an Undo
+    /// button and a thin bar for the time left. The clock stops while the
+    /// pointer is over it; when it runs out the delete is carried out.
+    fn undo_toast(&mut self, ui: &mut egui::Ui, out: &mut Vec<UiAction>) {
+        let Some(r) = &mut self.removal else {
+            return;
+        };
+        let c = theme::p();
+        let now = Instant::now();
+        let elapsed = now - r.ticked;
+        r.ticked = now;
+        let label = tf("Deleted \"{0}\"", &[&store::truncate_chars(&r.title, 32)]);
+        let left = r.left.as_secs_f32() / UNDO_TTL.as_secs_f32();
+        let mut undo = false;
+        let frame = egui::Frame::new()
+            .fill(c.card)
+            .corner_radius(CornerRadius::same(theme::panel_radius()))
+            .inner_margin(egui::Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(label)
+                                .font(theme::regular(13.0))
+                                .color(c.text),
+                        )
+                        .truncate(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let shortcut = command_key("Z");
+                        undo = ui
+                            .add(theme::secondary_button(t("Undo")).min_size(vec2(0.0, 26.0)))
+                            .on_hover_text(shortcut)
+                            .clicked();
+                    });
+                });
+            });
+        // Time left, as a 2 px line along the bottom edge.
+        let rect = frame.response.rect;
+        let inset = theme::panel_radius() as f32;
+        let full = egui::Rect::from_min_max(
+            pos2(rect.left() + inset, rect.bottom() - 2.0),
+            pos2(rect.right() - inset, rect.bottom()),
+        );
+        let bar = egui::Rect::from_min_max(
+            full.min,
+            pos2(egui::lerp(full.left()..=full.right(), left), full.bottom()),
+        );
+        ui.painter()
+            .rect_filled(bar, CornerRadius::same(1), c.border_strong);
+        ui.add_space(2.0);
+
+        if undo {
+            self.undo_removal();
+            return;
+        }
+        if !ui.rect_contains_pointer(rect) {
+            r.left = r.left.saturating_sub(elapsed);
+        }
+        if r.left.is_zero() {
+            if let Some(done) = self.removal.take() {
+                out.push(done.target.action());
+            }
+        } else {
+            ui.ctx().request_repaint();
         }
     }
 
@@ -2287,24 +2434,8 @@ impl PopupUi {
                                 pos2(bx + btn_sz / 2.0, cy),
                                 vec2(btn_sz, btn_sz),
                             );
-                            let del_action = if entry.pinned {
-                                None // handled via pending_delete below
-                            } else {
-                                Some(UiAction::Delete(entry.id))
-                            };
-                            paint_row_button(
-                                ui,
-                                del_r,
-                                theme::icon_trash,
-                                pointer,
-                                if entry.pinned {
-                                    t("Delete (pinned)")
-                                } else {
-                                    t("Delete")
-                                },
-                            );
-                            btn_rects
-                                .push((del_r, del_action.unwrap_or(UiAction::Delete(entry.id))));
+                            paint_row_button(ui, del_r, theme::icon_trash, pointer, t("Delete"));
+                            btn_rects.push((del_r, UiAction::Delete(entry.id)));
                             bx -= btn_gap;
 
                             // Edit (text only)
@@ -2365,8 +2496,9 @@ impl PopupUi {
                             pointer.and_then(|pos| btn_rects.iter().find(|(r, _)| r.contains(pos)));
                         if let Some((_, action)) = hit {
                             match action {
-                                UiAction::Delete(id) if entry.pinned => {
-                                    self.pending_delete = Some(PendingDelete::Entry(*id));
+                                // Undoable, pinned or not (F7).
+                                UiAction::Delete(id) => {
+                                    self.start_removal(PendingDelete::Entry(*id), row_title(entry));
                                 }
                                 other => row_actions.push(other.clone()),
                             }
@@ -2449,7 +2581,6 @@ impl PopupUi {
             self.show_archived = !self.show_archived;
             self.selected = 0;
             self.scroll_to_selected = true;
-            self.pending_delete = None;
             self.close_preview();
         }
     }
@@ -2673,9 +2804,9 @@ impl PopupUi {
         if resp.clicked() {
             let pointer = ui.input(|i| i.pointer.interact_pos());
             match pointer.and_then(|pos| buttons.iter().find(|(r, _)| r.contains(pos))) {
-                // Deleting a note always asks first.
+                // Deleting a note can be undone for a few seconds.
                 Some((_, RowButton::Act(UiAction::DeleteNote(id)))) => {
-                    self.pending_delete = Some(PendingDelete::Note(*id));
+                    self.start_removal(PendingDelete::Note(*id), note_title(note));
                 }
                 Some((r, RowButton::Reminder)) => {
                     self.reminder_menu = Some(ReminderMenu::new(
@@ -2731,10 +2862,14 @@ impl PopupUi {
             Some((id, rect)) => match &mut self.preview {
                 Some(p) if p.id == id => p.row = rect,
                 _ => {
+                    let instant = self
+                        .preview_seen
+                        .is_some_and(|at| at.elapsed() < PREVIEW_WARM);
                     self.preview = Some(HoverPreview {
                         id,
                         row: rect,
                         since: Instant::now(),
+                        instant,
                     })
                 }
             },
@@ -2759,7 +2894,7 @@ impl PopupUi {
         };
         let delay = Duration::from_secs_f32(ui.style().interaction.tooltip_delay);
         let waited = p.since.elapsed();
-        if waited < delay {
+        if !p.instant && waited < delay {
             ctx.request_repaint_after(delay - waited);
             self.preview_rect = None;
             return;
@@ -2791,6 +2926,7 @@ impl PopupUi {
             .fixed_pos(pos)
             .pivot(pivot)
             .interactable(true)
+            .fade_in(!p.instant)
             .show(&ctx, |ui| {
                 egui::Frame::new()
                     .fill(c.card)
@@ -2813,6 +2949,7 @@ impl PopupUi {
                     });
             });
         self.preview_rect = Some(area.response.rect);
+        self.preview_seen = Some(Instant::now());
     }
 
     // ---------------------------------------------------------- textures
@@ -2972,15 +3109,25 @@ fn welcome_card(ui: &mut egui::Ui, popup_hotkey: &str) {
         });
 }
 
-/// When `key` was first seen, restarting the clock at `now` when it
+/// When `key` was first seen, restarting the clock at `start` when it
 /// differs from the last one (a new view or tab).
-fn since_changed<K: PartialEq + Copy>(last: &mut Option<(K, f64)>, key: K, now: f64) -> f64 {
+fn since_changed<K: PartialEq + Copy>(last: &mut Option<(K, f64)>, key: K, start: f64) -> f64 {
     match *last {
         Some((k, at)) if k == key => at,
         _ => {
-            *last = Some((key, now));
-            now
+            *last = Some((key, start));
+            start
         }
+    }
+}
+
+/// When motion that starts now should count as started: now after a
+/// click, or long done after a key, so keyboard changes skip their motion.
+fn motion_start(ctx: &egui::Context, keyboard: bool) -> f64 {
+    if keyboard {
+        f64::NEG_INFINITY
+    } else {
+        ctx.input(|i| i.time)
     }
 }
 
@@ -3094,7 +3241,7 @@ fn section_header(
 }
 
 impl PendingDelete {
-    /// The action that carries out the confirmed delete.
+    /// The action that carries out the delete for good.
     fn action(self) -> UiAction {
         match self {
             Self::Entry(id) => UiAction::Delete(id),
@@ -3152,11 +3299,18 @@ fn paint_row_button(
 ) {
     let c = theme::p();
     let hovered = pointer.is_some_and(|p| rect.contains(p));
+    // Held down: the button pulls in a little and darkens, so the click
+    // feels heard before the row acts on it.
+    let pressed = hovered && ui.input(|i| i.pointer.primary_down());
     // Inset 2 px inside the row, so 2 px less rounded than other controls.
     let corner = CornerRadius::same(theme::nested(theme::control_radius(), 2));
     let painter = ui.painter();
-    if hovered {
+    if pressed {
+        painter.rect_filled(rect.shrink(theme::PRESS_INSET), corner, c.border);
+    } else if hovered {
         painter.rect_filled(rect, corner, c.card_hover);
+    }
+    if hovered {
         // Tooltip: paint a small label below the button.
         let font = theme::regular(11.0);
         let galley = painter.layout_no_wrap(tooltip.to_string(), font, c.text);
@@ -3171,7 +3325,8 @@ fn paint_row_button(
         );
         painter.galley(tip_pos, galley, c.text);
     }
-    let icon_rect = egui::Rect::from_center_size(rect.center(), vec2(14.0, 14.0));
+    let icon = if pressed { 13.0 } else { 14.0 };
+    let icon_rect = egui::Rect::from_center_size(rect.center(), vec2(icon, icon));
     paint(ui, icon_rect, if hovered { c.text } else { c.text_muted });
 }
 

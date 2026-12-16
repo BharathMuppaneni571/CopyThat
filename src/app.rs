@@ -352,6 +352,7 @@ impl CopyThatApp {
         if let Some(UiAction::SaveNote { id, title, text }) = self.ui.take_note_draft() {
             self.save_note(id, &title, &text);
         }
+        self.finish_removal();
         if self.visible {
             self.visible = false;
             self.ui.about.open = false;
@@ -735,23 +736,7 @@ impl CopyThatApp {
                 }
                 self.ui.select_after_refresh(id);
             }
-            UiAction::DeleteNote(id) => {
-                // Close its editor without saving, and drop its drafts.
-                if let Some(mut p) = self.editors.remove(&id) {
-                    if !p.send("discard") {
-                        let _ = p.child.kill();
-                    }
-                    std::thread::spawn(move || {
-                        let _ = p.child.wait();
-                    });
-                }
-                self.deleted_notes.insert(id);
-                notes::remove_drafts(&self.data_dir, id);
-                if self.notes.remove(id).is_some() {
-                    self.ui.set_status(t("Note deleted"));
-                    self.clean_note_images();
-                }
-            }
+            UiAction::DeleteNote(id) => self.delete_note(id),
             UiAction::CopyNote(id) => self.copy_note(ctx, id),
             UiAction::OpenNote(id) => self.open_editor(ctx, id),
             UiAction::NoteFromEntry(id) => {
@@ -1317,6 +1302,14 @@ impl CopyThatApp {
                 self.store.settings.secondary_color = c.map(crate::theme::format_hex);
                 self.colors_changed(ctx);
             }
+            SettingsAction::SetReduceMotion(choice) => {
+                self.store.settings.reduce_motion = choice;
+                self.store.settings_changed();
+                crate::theme::set_reduce_motion(
+                    choice.unwrap_or_else(crate::platform::system_reduces_motion),
+                );
+                ctx.request_repaint();
+            }
             SettingsAction::SetCornerStyle(style) => {
                 self.store.settings.corner_style = style;
                 self.store.settings_changed();
@@ -1491,6 +1484,37 @@ impl CopyThatApp {
         }
     }
 
+    /// Remove a note for good. The popup's Undo toast has already run out,
+    /// so this says nothing.
+    fn delete_note(&mut self, id: Uuid) {
+        // Close its editor without saving, and drop its drafts.
+        if let Some(mut p) = self.editors.remove(&id) {
+            if !p.send("discard") {
+                let _ = p.child.kill();
+            }
+            std::thread::spawn(move || {
+                let _ = p.child.wait();
+            });
+        }
+        self.deleted_notes.insert(id);
+        notes::remove_drafts(&self.data_dir, id);
+        if self.notes.remove(id).is_some() {
+            self.clean_note_images();
+        }
+    }
+
+    /// Carry out a delete still waiting on the popup's Undo: the popup is
+    /// closing or the app quitting, and Undo goes with it.
+    fn finish_removal(&mut self) {
+        match self.ui.take_removal() {
+            Some(UiAction::Delete(id)) => {
+                self.store.remove(id);
+            }
+            Some(UiAction::DeleteNote(id)) => self.delete_note(id),
+            _ => {}
+        }
+    }
+
     fn quit(&mut self) -> ! {
         self.flush();
         // Drop the tray icon first so it does not linger in the tray.
@@ -1504,6 +1528,7 @@ impl CopyThatApp {
         if let Some(UiAction::SaveNote { id, title, text }) = self.ui.take_note_draft() {
             self.save_note(id, &title, &text);
         }
+        self.finish_removal();
         self.apply_note_drafts();
         if self.store.is_dirty()
             && let Err(e) = self.store.save_now()

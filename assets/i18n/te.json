@@ -8,8 +8,6 @@
   "Write your note…": "మీ నోట్ రాయండి…",
   "Untitled note": "శీర్షిక లేని నోట్",
   "Note saved": "నోట్ సేవ్ చేయబడింది",
-  "Note deleted": "నోట్ తొలగించబడింది",
-  "Delete note \"{0}\"?": "నోట్ \"{0}\" తొలగించాలా?",
   "Copy": "కాపీ",
   "Unpinned": "పిన్ తీసివేయబడింది",
   "Changes are kept when you leave the editor; Cancel discards them.": "ఎడిటర్ నుండి బయటకు వెళ్ళినప్పుడు మార్పులు ఉంటాయి; రద్దు చేస్తే అవి పోతాయి.",
@@ -81,10 +79,8 @@
   "Default": "డిఫాల్ట్",
   "Default: {0}": "డిఫాల్ట్: {0}",
   "Delete": "తొలగించు",
-  "Delete (pinned)": "తొలగించు (పిన్ చేయబడింది)",
   "Delete all unpinned entries?": "అన్‌పిన్ చేసిన అన్ని ఎంట్రీలను తొలగించాలా?",
   "Delete all unpinned history entries?\nPinned entries are kept.": "అన్‌పిన్ చేసిన అన్ని హిస్టరీ ఎంట్రీలను తొలగించాలా?\nపిన్ చేసిన ఎంట్రీలు ఉంచబడతాయి.",
-  "Delete pinned entry \"{0}\"?": "పిన్ చేసిన ఎంట్రీ \"{0}\" తొలగించాలా?",
   "Disk usage: {0}": "డిస్క్ వినియోగం: {0}",
   "Downloading update…": "అప్‌డేట్ డౌన్‌లోడ్ అవుతోంది…",
   "Edit": "సవరించు",
@@ -319,5 +315,12 @@
   "Could not export notes: {0}": "గమనికలను ఎగుమతి చేయలేకపోయాము: {0}",
   "Imported {0} notes": "{0} గమనికలు దిగుమతి అయ్యాయి",
   "Imported {0} notes. {1} files could not be read.": "{0} గమనికలు దిగుమతి అయ్యాయి. {1} ఫైల్‌లను చదవలేకపోయాము.",
-  "Could not open the file picker: {0}": "ఫైల్ ఎంపికను తెరవలేకపోయాము: {0}"
+  "Could not open the file picker: {0}": "ఫైల్ ఎంపికను తెరవలేకపోయాము: {0}",
+  "Deleted \"{0}\"": "\"{0}\" తొలగించబడింది",
+  "Restored": "తిరిగి తెచ్చాం",
+  "Motion": "కదలిక",
+  "Reduce motion": "కదలిక తగ్గించండి",
+  "Things fade but don't slide or grow. Follows your system setting.": "అంశాలు మెల్లగా కనిపిస్తాయి, కానీ జారవు లేదా పెద్దవి కావు. మీ సిస్టమ్ సెట్టింగ్‌ను అనుసరిస్తుంది.",
+  "Things fade but don't slide or grow.": "అంశాలు మెల్లగా కనిపిస్తాయి, కానీ జారవు లేదా పెద్దవి కావు.",
+  "Follow system setting": "సిస్టమ్ సెట్టింగ్‌ను అనుసరించండి"
 }

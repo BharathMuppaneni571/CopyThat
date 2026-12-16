@@ -8,8 +8,6 @@
   "Write your note…": "നിങ്ങളുടെ കുറിപ്പ് എഴുതുക…",
   "Untitled note": "തലക്കെട്ടില്ലാത്ത കുറിപ്പ്",
   "Note saved": "കുറിപ്പ് സംരക്ഷിച്ചു",
-  "Note deleted": "കുറിപ്പ് ഇല്ലാതാക്കി",
-  "Delete note \"{0}\"?": "\"{0}\" എന്ന കുറിപ്പ് ഇല്ലാതാക്കണോ?",
   "Copy": "പകർത്തുക",
   "Unpinned": "പിൻ നീക്കി",
   "Changes are kept when you leave the editor; Cancel discards them.": "എഡിറ്റർ വിടുമ്പോൾ മാറ്റങ്ങൾ നിലനിൽക്കും; റദ്ദാക്കുക അവ ഉപേക്ഷിക്കും.",
@@ -81,10 +79,8 @@
   "Default": "ഡിഫോൾട്ട്",
   "Default: {0}": "ഡിഫോൾട്ട്: {0}",
   "Delete": "ഇല്ലാതാക്കുക",
-  "Delete (pinned)": "ഇല്ലാതാക്കുക (പിൻ ചെയ്ത)",
   "Delete all unpinned entries?": "എല്ലാ അൺപിൻ ചെയ്ത എൻ്ട്രികളും ഇല്ലാതാക്കണോ?",
   "Delete all unpinned history entries?\nPinned entries are kept.": "എല്ലാ അൺപിൻ ചെയ്ത ചരിത്ര എൻ്ട്രികളും ഇല്ലാതാക്കണോ?\nപിൻ ചെയ്ത എൻ്ട്രികൾ സംരക്ഷിക്കുന്നു.",
-  "Delete pinned entry \"{0}\"?": "പിൻ ചെയ്ത എൻ്ട്രി \"{0}\" ഇല്ലാതാക്കണോ?",
   "Disk usage: {0}": "ഡിസ്ക് ഉപയോഗം: {0}",
   "Downloading update…": "അപ്ഡേറ്റ് ഡൌൺലോഡ് ചെയ്യുന്നു…",
   "Edit": "എഡിറ്റ്",
@@ -319,5 +315,12 @@
   "Could not export notes: {0}": "കുറിപ്പുകൾ എക്സ്പോർട്ട് ചെയ്യാനായില്ല: {0}",
   "Imported {0} notes": "{0} കുറിപ്പുകൾ ഇംപോർട്ട് ചെയ്തു",
   "Imported {0} notes. {1} files could not be read.": "{0} കുറിപ്പുകൾ ഇംപോർട്ട് ചെയ്തു. {1} ഫയലുകൾ വായിക്കാനായില്ല.",
-  "Could not open the file picker: {0}": "ഫയൽ തിരഞ്ഞെടുക്കൽ തുറക്കാനായില്ല: {0}"
+  "Could not open the file picker: {0}": "ഫയൽ തിരഞ്ഞെടുക്കൽ തുറക്കാനായില്ല: {0}",
+  "Deleted \"{0}\"": "\"{0}\" ഇല്ലാതാക്കി",
+  "Restored": "തിരികെ കൊണ്ടുവന്നു",
+  "Motion": "ചലനം",
+  "Reduce motion": "ചലനം കുറയ്ക്കുക",
+  "Things fade but don't slide or grow. Follows your system setting.": "കാര്യങ്ങൾ മെല്ലെ തെളിയും, പക്ഷേ നീങ്ങുകയോ വലുതാകുകയോ ഇല്ല. നിങ്ങളുടെ സിസ്റ്റം ക്രമീകരണം പിന്തുടരുന്നു.",
+  "Things fade but don't slide or grow.": "കാര്യങ്ങൾ മെല്ലെ തെളിയും, പക്ഷേ നീങ്ങുകയോ വലുതാകുകയോ ഇല്ല.",
+  "Follow system setting": "സിസ്റ്റം ക്രമീകരണം പിന്തുടരുക"
 }

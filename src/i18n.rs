@@ -274,10 +274,8 @@ pub const KEYS: &[&str] = &[
     "Default",
     "Default: {0}",
     "Delete",
-    "Delete (pinned)",
     "Delete all unpinned entries?",
     "Delete all unpinned history entries?\nPinned entries are kept.",
-    "Delete pinned entry \"{0}\"?",
     "Disk usage: {0}",
     "Downloading update…",
     "Edit",
@@ -346,8 +344,6 @@ pub const KEYS: &[&str] = &[
     "Write your note…",
     "Untitled note",
     "Note saved",
-    "Note deleted",
-    "Delete note \"{0}\"?",
     "Copy",
     "Unpinned",
     "Changes are kept when you leave the editor; Cancel discards them.",
@@ -543,6 +539,13 @@ pub const KEYS: &[&str] = &[
     "Fr",
     "Sa",
     "Su",
+    "Deleted \"{0}\"",
+    "Restored",
+    "Motion",
+    "Reduce motion",
+    "Things fade but don't slide or grow. Follows your system setting.",
+    "Things fade but don't slide or grow.",
+    "Follow system setting",
 ];
 
 #[cfg(test)]

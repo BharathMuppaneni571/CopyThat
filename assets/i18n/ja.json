@@ -8,8 +8,6 @@
   "Write your note…": "メモを入力…",
   "Untitled note": "無題のメモ",
   "Note saved": "メモを保存しました",
-  "Note deleted": "メモを削除しました",
-  "Delete note \"{0}\"?": "メモ「{0}」を削除しますか？",
   "Copy": "コピー",
   "Unpinned": "ピン留めを外しました",
   "Changes are kept when you leave the editor; Cancel discards them.": "エディターを離れても変更は保持されます。キャンセルで破棄します。",
@@ -81,10 +79,8 @@
   "Default": "既定",
   "Default: {0}": "デフォルト: {0}",
   "Delete": "削除",
-  "Delete (pinned)": "削除（ピン留め済み）",
   "Delete all unpinned entries?": "ピン留めされていない項目をすべて削除しますか?",
   "Delete all unpinned history entries?\nPinned entries are kept.": "ピン留めされていない履歴をすべて削除しますか?\nピン留めした項目は残ります。",
-  "Delete pinned entry \"{0}\"?": "ピン留めした項目 \"{0}\" を削除しますか?",
   "Disk usage: {0}": "ディスク使用量: {0}",
   "Downloading update…": "アップデートをダウンロード中…",
   "Edit": "編集",
@@ -319,5 +315,12 @@
   "Could not export notes: {0}": "メモを書き出せませんでした: {0}",
   "Imported {0} notes": "{0} 件のメモを読み込みました",
   "Imported {0} notes. {1} files could not be read.": "{0} 件のメモを読み込みました。{1} 件のファイルは読み取れませんでした。",
-  "Could not open the file picker: {0}": "ファイル選択を開けませんでした: {0}"
+  "Could not open the file picker: {0}": "ファイル選択を開けませんでした: {0}",
+  "Deleted \"{0}\"": "「{0}」を削除しました",
+  "Restored": "元に戻しました",
+  "Motion": "動き",
+  "Reduce motion": "視差効果を減らす",
+  "Things fade but don't slide or grow. Follows your system setting.": "フェードはしますが、スライドや拡大はしません。システムの設定に従います。",
+  "Things fade but don't slide or grow.": "フェードはしますが、スライドや拡大はしません。",
+  "Follow system setting": "システムの設定に従う"
 }

@@ -564,33 +564,37 @@ pub fn hairline(ui: &mut Ui) {
 
 /// Primary button: ink fill, on-ink semibold label (the website's
 /// black "Contact Team" / "Explore Applications" buttons). One per view.
-pub fn primary_button(text: &str) -> egui::Button<'static> {
+pub fn primary_button(text: &str) -> PressButton {
     let c = p();
-    egui::Button::new(
-        egui::RichText::new(text.to_string())
-            .font(semibold(14.0))
-            .color(c.on_ink),
+    PressButton(
+        egui::Button::new(
+            egui::RichText::new(text.to_string())
+                .font(semibold(14.0))
+                .color(c.on_ink),
+        )
+        .fill(c.ink)
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(control_radius()))
+        .min_size(vec2(0.0, 32.0)),
     )
-    .fill(c.ink)
-    .stroke(Stroke::NONE)
-    .corner_radius(CornerRadius::same(control_radius()))
-    .min_size(vec2(0.0, 32.0))
 }
 
 /// Secondary button: surface fill, `border_strong` outline (the
 /// website's outlined "Google Play" button).
-pub fn secondary_button(text: &str) -> egui::Button<'static> {
+pub fn secondary_button(text: &str) -> PressButton {
     let c = p();
-    egui::Button::new(egui::RichText::new(text.to_string()).color(c.text))
-        .fill(c.surface)
-        .stroke(Stroke::new(1.0, c.border_strong))
-        .corner_radius(CornerRadius::same(control_radius()))
-        .min_size(vec2(0.0, 32.0))
+    PressButton(
+        egui::Button::new(egui::RichText::new(text.to_string()).color(c.text))
+            .fill(c.surface)
+            .stroke(Stroke::new(1.0, c.border_strong))
+            .corner_radius(CornerRadius::same(control_radius()))
+            .min_size(vec2(0.0, 32.0)),
+    )
 }
 
 /// Destructive button: error-red fill with a white label, for confirms
 /// that delete data.
-pub fn danger_button(text: &str) -> egui::Button<'static> {
+pub fn danger_button(text: &str) -> PressButton {
     // Soft tint instead of solid red: still clearly destructive, less loud.
     let c = p();
     let (fill, fg) = if c.dark {
@@ -598,15 +602,50 @@ pub fn danger_button(text: &str) -> egui::Button<'static> {
     } else {
         (hex(0xFCEBEA), hex(0xB42318))
     };
-    egui::Button::new(
-        egui::RichText::new(text.to_string())
-            .font(semibold(14.0))
-            .color(fg),
+    PressButton(
+        egui::Button::new(
+            egui::RichText::new(text.to_string())
+                .font(semibold(14.0))
+                .color(fg),
+        )
+        .fill(fill)
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(control_radius()))
+        .min_size(vec2(0.0, 32.0)),
     )
-    .fill(fill)
-    .stroke(Stroke::NONE)
-    .corner_radius(CornerRadius::same(control_radius()))
-    .min_size(vec2(0.0, 32.0))
+}
+
+/// How far a pressed button's frame pulls in on each side, in points:
+/// about a 0.95 scale on a 32 pt button.
+pub const PRESS_INSET: f32 = 1.0;
+
+/// A button that pulls in a little while it is pressed, so a click feels
+/// heard at once. Made by [`primary_button`], [`secondary_button`] and
+/// [`danger_button`]; add it with `ui.add` like an `egui::Button`.
+#[must_use = "add it with ui.add"]
+pub struct PressButton(egui::Button<'static>);
+
+impl PressButton {
+    pub fn min_size(self, size: egui::Vec2) -> Self {
+        Self(self.0.min_size(size))
+    }
+}
+
+impl egui::Widget for PressButton {
+    fn ui(self, ui: &mut Ui) -> Response {
+        // egui draws a widget's frame grown by its state's `expansion`, and
+        // a button under a held mouse button is in the active state. Only
+        // while the mouse button is down, so a button focused with Tab keeps
+        // its size.
+        if !ui.input(|i| i.pointer.primary_down()) {
+            return ui.add(self.0);
+        }
+        let before = ui.style().visuals.widgets.active.expansion;
+        ui.style_mut().visuals.widgets.active.expansion = -PRESS_INSET;
+        let resp = ui.add(self.0);
+        ui.style_mut().visuals.widgets.active.expansion = before;
+        resp
+    }
 }
 
 // ---------------------------------------------------------------- widgets
@@ -621,7 +660,12 @@ pub fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
         *on = !*on;
         resp.mark_changed();
     }
-    let t = ui.ctx().animate_bool_responsive(resp.id, *on);
+    // The knob slides over, or jumps with reduced motion.
+    let t = if reduce_motion() {
+        f32::from(u8::from(*on))
+    } else {
+        ui.ctx().animate_bool_responsive(resp.id, *on)
+    };
     let track = lerp_color(c.border_active, c.accent, t);
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(11), track);
@@ -648,7 +692,11 @@ pub fn focus_ring(ui: &Ui, rect: Rect, radius: u8) {
 pub fn toggle_row(ui: &mut Ui, label: &str, hint: Option<&str>, on: &mut bool) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
+        // Leave room for the switch, so a long hint wraps instead of
+        // running under it.
+        let text_width = (ui.available_width() - 40.0 - 16.0).max(80.0);
         ui.vertical(|ui| {
+            ui.set_max_width(text_width);
             ui.label(egui::RichText::new(label).color(p().text));
             if let Some(h) = hint {
                 muted(ui, h);
@@ -661,19 +709,129 @@ pub fn toggle_row(ui: &mut Ui, label: &str, hint: Option<&str>, on: &mut bool) -
     changed
 }
 
-/// How long the popup's fades and slides take, in seconds.
-pub const MOTION_SECS: f32 = 0.16;
+/// How long the popup's fades, slides and menus take, in seconds.
+pub const MOTION_SECS: f32 = 0.15;
+
+static REDUCE_MOTION: AtomicBool = AtomicBool::new(false);
+
+/// Reduced motion (Settings → Appearance, or the system setting): things
+/// still fade, but nothing slides, rises or scales.
+pub fn set_reduce_motion(on: bool) {
+    REDUCE_MOTION.store(on, Ordering::Relaxed);
+}
+
+pub fn reduce_motion() -> bool {
+    REDUCE_MOTION.load(Ordering::Relaxed)
+}
+
+/// Strong ease-out, `cubic-bezier(0.23, 1, 0.32, 1)`: starts fast, so the
+/// interface answers at once, and settles gently. For things that appear.
+pub fn ease_out(t: f32) -> f32 {
+    cubic_bezier(0.23, 1.0, 0.32, 1.0, t)
+}
+
+/// Strong ease-in-out, `cubic-bezier(0.77, 0, 0.175, 1)`: for something
+/// that moves from one place on screen to another.
+pub fn ease_in_out(t: f32) -> f32 {
+    cubic_bezier(0.77, 0.0, 0.175, 1.0, t)
+}
+
+/// CSS `cubic-bezier(x1, y1, x2, y2)` at progress `x` (0 to 1).
+fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    if x == 0.0 || x == 1.0 {
+        return x;
+    }
+    // Each coordinate is a cubic in the curve parameter u, with ends at 0
+    // and 1: 3(1-u)²u·p1 + 3(1-u)u²·p2 + u³.
+    let curve = |u: f32, a: f32, b: f32| {
+        let v = 1.0 - u;
+        3.0 * v * v * u * a + 3.0 * v * u * u * b + u * u * u
+    };
+    let slope = |u: f32, a: f32, b: f32| {
+        let v = 1.0 - u;
+        3.0 * v * v * a + 6.0 * v * u * (b - a) + 3.0 * u * u * (1.0 - b)
+    };
+    // Newton's method from u = x, then bisection if it stalls.
+    let mut u = x;
+    for _ in 0..8 {
+        let err = curve(u, x1, x2) - x;
+        if err.abs() < 1e-5 {
+            return curve(u, y1, y2);
+        }
+        let d = slope(u, x1, x2);
+        if d.abs() < 1e-6 {
+            break;
+        }
+        u = (u - err / d).clamp(0.0, 1.0);
+    }
+    let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
+    for _ in 0..30 {
+        u = (lo + hi) / 2.0;
+        if curve(u, x1, x2) < x {
+            lo = u;
+        } else {
+            hi = u;
+        }
+    }
+    curve(u, y1, y2)
+}
 
 /// Motion progress from 0 to 1 over `secs` since `since` (egui input
-/// time), eased out so it starts fast and settles. Keeps repainting until
-/// it reaches 1.
+/// time), with the strong [`ease_out`]. Keeps repainting until it
+/// reaches 1. A `since` of minus infinity is already done: that is how a
+/// change made from the keyboard skips its motion.
 pub fn ease_since(ctx: &egui::Context, since: f64, secs: f32) -> f32 {
     let now = ctx.input(|i| i.time);
     let t = ((now - since) as f32 / secs).clamp(0.0, 1.0);
     if t < 1.0 {
         ctx.request_repaint();
     }
-    1.0 - (1.0 - t).powi(3)
+    ease_out(t)
+}
+
+/// How far something should still be moved for motion at progress `e`
+/// (0 to 1): `distance` at the start, none at the end, and none at all
+/// with reduced motion.
+pub fn travel(distance: f32, e: f32) -> f32 {
+    if reduce_motion() {
+        0.0
+    } else {
+        distance * (1.0 - e)
+    }
+}
+
+/// The scale a menu or popover grows from as it appears: from 0.97 to 1,
+/// never from nothing, and always 1 with reduced motion.
+pub fn appear_scale(e: f32) -> f32 {
+    if reduce_motion() {
+        1.0
+    } else {
+        egui::lerp(0.97..=1.0, e)
+    }
+}
+
+/// Grow a menu or popover's layer (an `egui::Area`, already drawn this
+/// frame in `rect`) by [`appear_scale`] at progress `e`, from the corner
+/// nearest `trigger`: the button or point that opened it. Only the drawing
+/// is scaled; clicks land where things end up, at most a few points away
+/// for the 150 ms this lasts.
+pub fn grow_layer(
+    ctx: &egui::Context,
+    layer: egui::LayerId,
+    rect: Rect,
+    trigger: egui::Pos2,
+    e: f32,
+) {
+    let s = appear_scale(e);
+    if s >= 1.0 {
+        return;
+    }
+    let o = rect.clamp(trigger).to_vec2();
+    let transform = egui::emath::TSTransform::from_translation(o)
+        * egui::emath::TSTransform::from_scaling(s)
+        * egui::emath::TSTransform::from_translation(-o);
+    ctx.transform_layer_shapes_after_rounding(layer, transform);
 }
 
 /// Equal-width segmented control: the selected segment is an ink block
@@ -681,6 +839,18 @@ pub fn ease_since(ctx: &egui::Context, since: f64, secs: f32) -> f32 {
 /// the card grey. Returns the newly clicked index, if any.
 /// `id_salt` must be unique among segmented controls on the same screen.
 pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -> Option<usize> {
+    segmented_with(ui, id_salt, labels, selected, true)
+}
+
+/// [`segmented`], with `slide` false to move the ink block at once (a
+/// change made from the keyboard).
+pub fn segmented_with(
+    ui: &mut Ui,
+    id_salt: &str,
+    labels: &[&str],
+    selected: usize,
+    slide: bool,
+) -> Option<usize> {
     let c = p();
     let base = egui::Id::unique(("segmented", id_salt));
     let height = 34.0;
@@ -698,9 +868,12 @@ pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -
         )
     };
     // The ink block's position in segments, sliding to `selected`.
-    let at = ui
-        .ctx()
-        .animate_value_with_time(base.with("ink"), selected as f32, MOTION_SECS);
+    let at = ink_position(
+        ui.ctx(),
+        base.with("ink"),
+        selected,
+        slide && !reduce_motion(),
+    );
     let radius = CornerRadius::same(nested(control_radius(), 3));
     let mut hover_fill = None;
     let mut texts = Vec::with_capacity(labels.len());
@@ -735,6 +908,38 @@ pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -
         }
     }
     clicked
+}
+
+/// Where a segmented control's ink block is, in segments: it moves to
+/// `selected` with [`ease_in_out`] over [`MOTION_SECS`], from wherever it
+/// was, or at once when `slide` is false.
+fn ink_position(ctx: &egui::Context, id: egui::Id, selected: usize, slide: bool) -> f32 {
+    let now = ctx.input(|i| i.time);
+    let target = selected as f32;
+    // (where it started, where it is going, when it started)
+    let (from, to, start) = ctx.data(|d| d.get_temp::<(f32, f32, f64)>(id)).unwrap_or((
+        target,
+        target,
+        f64::NEG_INFINITY,
+    ));
+    let current = |now: f64| {
+        let t = ((now - start) as f32 / MOTION_SECS).clamp(0.0, 1.0);
+        from + (to - from) * ease_in_out(t)
+    };
+    let state = if to == target {
+        (from, to, start)
+    } else if slide && selected != usize::MAX && to.is_finite() && to < 64.0 {
+        (current(now), target, now)
+    } else {
+        (target, target, f64::NEG_INFINITY)
+    };
+    ctx.data_mut(|d| d.insert_temp(id, state));
+    let (from, to, start) = state;
+    let t = ((now - start) as f32 / MOTION_SECS).clamp(0.0, 1.0);
+    if t < 1.0 {
+        ctx.request_repaint();
+    }
+    from + (to - from) * ease_in_out(t)
 }
 
 /// Number box with up/down chevrons inside, like the design's spinners.
@@ -892,17 +1097,26 @@ pub fn icon_button_at(
     let color = if selected { c.on_ink } else { c.ink };
     let corner = CornerRadius::same(control_radius());
     let painter = ui.painter();
+    // Pulls in a little while held, like the text buttons.
+    let pressed = resp.is_pointer_button_down_on();
+    let (shape, icon) = if pressed {
+        (rect.shrink(PRESS_INSET), 15.0)
+    } else {
+        (rect, 16.0)
+    };
     if selected {
-        painter.rect_filled(rect, corner, c.ink);
+        painter.rect_filled(shape, corner, c.ink);
+    } else if pressed {
+        painter.rect_filled(shape, corner, c.border);
     } else if resp.hovered() {
-        painter.rect_filled(rect, corner, c.card_hover);
+        painter.rect_filled(shape, corner, c.card_hover);
     }
     if resp.has_focus() {
         focus_ring(ui, rect, control_radius());
     }
     paint(
         ui,
-        Rect::from_center_size(rect.center(), vec2(16.0, 16.0)),
+        Rect::from_center_size(rect.center(), vec2(icon, icon)),
         color,
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1359,5 +1573,40 @@ mod tests {
             // Non-text: the selection bar and toggle-on track.
             assert!(contrast(c.accent, c.card) >= 3.0);
         }
+    }
+
+    #[test]
+    fn easing_curves_match_css() {
+        for ease in [ease_out, ease_in_out] {
+            assert_eq!(ease(0.0), 0.0);
+            assert_eq!(ease(1.0), 1.0);
+            let mut last = 0.0;
+            for i in 1..=100 {
+                let y = ease(i as f32 / 100.0);
+                assert!(y >= last - 1e-4, "not monotonic at {i}");
+                last = y;
+            }
+        }
+        // Reference values of the same CSS curves, worked out separately.
+        assert!((ease_out(0.2) - 0.6819).abs() < 0.002, "{}", ease_out(0.2));
+        assert!((ease_out(0.5) - 0.9660).abs() < 0.002);
+        assert!((ease_in_out(0.1) - 0.0064).abs() < 0.002);
+        assert!((ease_in_out(0.5) - 0.5960).abs() < 0.002);
+        // Out of range clamps.
+        assert_eq!(ease_out(-1.0), 0.0);
+        assert_eq!(ease_out(2.0), 1.0);
+    }
+
+    #[test]
+    fn reduced_motion_keeps_fades_but_not_movement() {
+        set_reduce_motion(false);
+        assert_eq!(travel(6.0, 0.0), 6.0);
+        assert_eq!(travel(6.0, 1.0), 0.0);
+        assert!((appear_scale(0.0) - 0.97).abs() < 1e-6);
+        assert_eq!(appear_scale(1.0), 1.0);
+        set_reduce_motion(true);
+        assert_eq!(travel(6.0, 0.0), 0.0);
+        assert_eq!(appear_scale(0.0), 1.0);
+        set_reduce_motion(false);
     }
 }

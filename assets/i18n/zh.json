@@ -8,8 +8,6 @@
   "Write your note…": "写下你的笔记…",
   "Untitled note": "无标题笔记",
   "Note saved": "笔记已保存",
-  "Note deleted": "笔记已删除",
-  "Delete note \"{0}\"?": "删除笔记“{0}”？",
   "Copy": "复制",
   "Unpinned": "已取消固定",
   "Changes are kept when you leave the editor; Cancel discards them.": "离开编辑器时会保留更改；点击取消则放弃更改。",
@@ -81,10 +79,8 @@
   "Default": "默认",
   "Default: {0}": "默认: {0}",
   "Delete": "删除",
-  "Delete (pinned)": "删除（已固定）",
   "Delete all unpinned entries?": "删除所有未固定的条目？",
   "Delete all unpinned history entries?\nPinned entries are kept.": "删除所有未固定的历史条目？\n已固定的条目会保留。",
-  "Delete pinned entry \"{0}\"?": "删除已固定的条目 \"{0}\"？",
   "Disk usage: {0}": "磁盘使用：{0}",
   "Downloading update…": "正在下载更新…",
   "Edit": "编辑",
@@ -319,5 +315,12 @@
   "Could not export notes: {0}": "无法导出笔记：{0}",
   "Imported {0} notes": "已导入 {0} 条笔记",
   "Imported {0} notes. {1} files could not be read.": "已导入 {0} 条笔记。有 {1} 个文件无法读取。",
-  "Could not open the file picker: {0}": "无法打开文件选择器：{0}"
+  "Could not open the file picker: {0}": "无法打开文件选择器：{0}",
+  "Deleted \"{0}\"": "已删除“{0}”",
+  "Restored": "已恢复",
+  "Motion": "动画",
+  "Reduce motion": "减弱动态效果",
+  "Things fade but don't slide or grow. Follows your system setting.": "内容会淡入，但不会滑动或放大。跟随系统设置。",
+  "Things fade but don't slide or grow.": "内容会淡入，但不会滑动或放大。",
+  "Follow system setting": "跟随系统设置"
 }

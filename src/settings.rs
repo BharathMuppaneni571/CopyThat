@@ -90,6 +90,10 @@ pub struct Settings {
     pub secondary_color: Option<String>,
     /// Corner shape of the window, buttons and cards (Settings → Appearance).
     pub corner_style: theme::CornerStyle,
+    /// Fewer animations (Settings → Appearance). None = follow the system's
+    /// accessibility setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reduce_motion: Option<bool>,
     /// "auto" (follow the Windows display language) or a language code.
     pub language: String,
     /// Custom data directory path. None = default (%APPDATA%\CopyThat).
@@ -114,6 +118,7 @@ impl Default for Settings {
             primary_color: None,
             secondary_color: None,
             corner_style: theme::CornerStyle::default(),
+            reduce_motion: None,
             language: LANGUAGE_AUTO.to_string(),
             data_dir: None,
         }
@@ -232,6 +237,8 @@ pub enum SettingsAction {
     SetPrimaryColor(Option<[u8; 3]>),
     SetSecondaryColor(Option<[u8; 3]>),
     SetCornerStyle(theme::CornerStyle),
+    /// Some = the user's choice; None = follow the system setting again.
+    SetReduceMotion(Option<bool>),
     /// "auto" or a language code.
     SetLanguage(String),
     /// Custom data directory. None = reset to default (%APPDATA%\CopyThat).
@@ -1109,6 +1116,31 @@ impl SettingsPanel {
                 "Rounded follows Apple's current style, Standard matches Windows 11, Square is sharp and minimal.",
             ),
         );
+
+        ui.add_space(6.0);
+        theme::hairline(ui);
+        ui.add_space(6.0);
+        theme::section_title(ui, t("Motion"));
+        let mut reduce = theme::reduce_motion();
+        let hint = if s.reduce_motion.is_none() {
+            t("Things fade but don't slide or grow. Follows your system setting.")
+        } else {
+            t("Things fade but don't slide or grow.")
+        };
+        if theme::toggle_row(ui, t("Reduce motion"), Some(hint), &mut reduce) {
+            out.push(SettingsAction::SetReduceMotion(Some(reduce)));
+        }
+        if s.reduce_motion.is_some() {
+            let follow = ui.link(
+                egui::RichText::new(t("Follow system setting"))
+                    .font(theme::regular(12.5))
+                    .color(theme::p().accent_text)
+                    .underline(),
+            );
+            if follow.clicked() {
+                out.push(SettingsAction::SetReduceMotion(None));
+            }
+        }
 
         ui.add_space(6.0);
         theme::hairline(ui);
