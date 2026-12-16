@@ -186,6 +186,17 @@ more disk than text, so capturing them is opt-in.
 | F15.3 | UI language follows the Windows display language; built-in translations for en, es, fr, de, pt, it, hi, ja, zh (no network); other languages fall back to English; RTL not supported | auto | `language` | done (`i18n.rs`, `win32::preferred_ui_languages`; tests `language_detection`, `every_language_translates_every_key_with_the_same_placeholders`, `every_key_used_in_the_source_is_listed`, `every_translation_renders_with_system_fonts`; de, hi, ja, zh screenshot-verified). Translations need a native-speaker review | i18n.rs, assets/i18n/, win32.rs |
 | F15.4 | Language override in Settings → Appearance, applied live (tray menu re-labelled) | Automatic | `language` | done (`app.rs` `SetLanguage`, `tray.rs::Tray::relabel`) | settings.rs, app.rs, tray.rs |
 
+### F16. Search filters, quick paste, merge, sensitive copies and ignored apps (user requests, Dec 2026)
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F16.1 | Filter words in the search: `link:`, `image:`, `code:`, `today:`, `yesterday:` (any case, anywhere in the query, with other words). Links are words starting with http(s):// or www.; code is guessed from how the text starts and its symbols | — | — | done (`smart.rs::Query::parse`, `has_link`, `looks_like_code`; `store.rs::filter_indices`, `notes.rs::filter_notes`; tests `parses_filter_words`, `day_filter`, `links_and_code`) | smart.rs, store.rs, notes.rs |
+| F16.2 | Filter chips (Links, Images, Code, Today) under the tabs while searching; a click adds or removes the word, one kind and one day at a time | — | — | done (`popup_ui.rs::filter_chips`, `toggle_filter_word`; test `filter_words_toggle`) | popup_ui.rs |
+| F16.3 | Quick paste: Alt+1…9 (Option on macOS) chooses row 1…9; holding Alt shows key caps on those rows in place of the row buttons. Ctrl+1…3 keep switching tabs | — | — | done (`popup_ui.rs::quick_paste_key`, `paint_quick_key`) | popup_ui.rs |
+| F16.4 | Merge copies: Ctrl/Cmd+click toggles a text row, Shift+click picks a range, Shift+↑↓ extends; check circles show; a bar under the list says how many and offers "Paste together" (Enter) and "Clear" (Esc). Text is joined with new lines in the order picked | — | — | done (`popup_ui.rs::pick_click`, `mark_row`, `merge_bar`; `app.rs::paste_merged`) | popup_ui.rs, app.rs |
+| F16.5 | Clear sensitive copies: a new clipboard copy that looks like a 6–8 digit code, a card number (Luhn), a known API key prefix or a password is deleted after the chosen time, also while the popup is hidden. Pinning keeps it; capture-hotkey copies and older history are never affected; turning it off keeps waiting copies | 5 min | `clear_sensitive_minutes` (0 = off, max 60) | done (`smart.rs::looks_sensitive`; `store.rs::mark_latest`, `remove_expired`, `next_expiry`, `reset_expiry`; `app.rs::expire_sensitive`; tests `sensitive_copies`, `sensitive_copies_expire_unless_pinned`, `expiry_follows_the_setting_and_skips_manual_copies`) | smart.rs, store.rs, app.rs, settings.rs |
+| F16.6 | Ignore apps: copies made while a listed app is in front are not saved (name matched in any case, also "Name 7"); a capture-hotkey copy there says why. Suggestions come from the apps that history copies came from | empty | `ignored_apps` | done (`clipboard.rs::watch_loop`, `settings.rs::app_is_ignored`, `SettingsPanel::ignored_apps`; test `ignored_apps_match_by_name`). Checked on Linux only; the Windows and macOS code compiles but needs a test on those machines | clipboard.rs, settings.rs, win32.rs, macos.rs, linux.rs |
+| F16.7 | Each copy keeps the app it came from: Windows program name (chrome, 1Password), macOS app name, Linux X11 window class (none on Wayland). Shown as "from …" on the row | — | — | done (`platform::foreground_app_name`, `Entry::source_app`; tests `sub_labels`, `reads_wm_class`) | win32.rs, macos.rs, linux.rs, store.rs, popup_ui.rs |
+
 ## Verification status
 
 **Covered by automated tests** (`cargo test`, 58 tests): store eviction with
@@ -258,9 +269,6 @@ Changes to another module's public interface, as the spec requires:
   chosen.
 - Text transforms on selection: trim, case change, JSON pretty-print, URL
   encode/decode.
-- Auto-expiry for sensitive-looking entries (for example anything that looks
-  like a password or token, deleted after 60 seconds).
-- Per-app exclusion list, so copies from chosen apps are never recorded.
 - Export and import of history as a JSON or CSV file.
 - Global search across pinned snippets with categories or tags.
 - Dark and light themes, and a compact mode.

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::images::{self, ImageRef};
 use crate::platform as win32;
 use crate::settings::{CaptureMode, Settings};
@@ -32,6 +32,8 @@ pub struct ClipEvent {
     pub captured: Captured,
     /// True when triggered by the capture hotkey (F3 hotkey_only).
     pub manual: bool,
+    /// The app in front when the copy was found, as the system names it.
+    pub source_app: Option<String>,
 }
 
 /// Commands from the UI thread to the watcher.
@@ -55,6 +57,8 @@ pub struct WatcherShared {
     max_image_bytes: AtomicU64,
     images_dir: Mutex<PathBuf>,
     last_written_by_us: Mutex<Option<OwnWrite>>,
+    /// Apps whose copies are never saved (Settings::ignored_apps).
+    ignored_apps: Mutex<Vec<String>>,
 }
 
 impl WatcherShared {
@@ -65,6 +69,7 @@ impl WatcherShared {
             max_image_bytes: AtomicU64::new(0),
             images_dir: Mutex::new(images_dir),
             last_written_by_us: Mutex::new(None),
+            ignored_apps: Mutex::new(Vec::new()),
         };
         s.apply_settings(settings);
         s
@@ -78,6 +83,16 @@ impl WatcherShared {
             .store(settings.capture_images, Ordering::Relaxed);
         self.max_image_bytes
             .store(settings.max_image_bytes(), Ordering::Relaxed);
+        if let Ok(mut g) = self.ignored_apps.lock() {
+            g.clone_from(&settings.ignored_apps);
+        }
+    }
+
+    /// True when `app` is on the "Ignore apps" list.
+    fn ignores(&self, app: &str) -> bool {
+        self.ignored_apps
+            .lock()
+            .is_ok_and(|list| crate::settings::app_is_ignored(&list, app))
     }
 
     pub fn mode(&self) -> CaptureMode {
@@ -250,7 +265,24 @@ fn watch_loop(
 
         let own = shared.take_if_own_write(seq, text.as_deref());
         let decision = decide(mode, manual, sensitive, own);
+        // Only look up the app for a copy that would be saved: it costs a
+        // process lookup (Windows, macOS) or a helper run (Linux).
+        let source_app = if decision == Decision::Record {
+            win32::foreground_app_name()
+        } else {
+            None
+        };
+        let ignored = source_app.as_deref().filter(|app| shared.ignores(app));
         let captured = match decision {
+            Decision::Record if ignored.is_some() => {
+                tracing::debug!("skipped a copy from an ignored app");
+                manual.then(|| {
+                    Captured::Nothing(tf(
+                        "{0} is on the Ignore Apps list",
+                        &[&ignored.unwrap_or_default()],
+                    ))
+                })
+            }
             Decision::Record => match text {
                 Some(t) => Some(Captured::Text(t)),
                 None => capture_image(shared, cb, manual, by_content.then_some(&mut last_content)),
@@ -274,7 +306,12 @@ fn watch_loop(
                 }
                 Captured::Nothing(why) => tracing::info!("manual capture: {why}"),
             }
-            if tx.send(ClipEvent { captured, manual }).is_err() {
+            let event = ClipEvent {
+                captured,
+                manual,
+                source_app,
+            };
+            if tx.send(event).is_err() {
                 tracing::info!("UI channel closed; watcher exiting");
                 return;
             }

@@ -20,6 +20,7 @@ pub mod paste;
 pub mod paste_as;
 pub mod popup_ui;
 pub mod settings;
+pub mod smart;
 pub mod store;
 pub mod theme;
 pub mod tray;

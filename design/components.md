@@ -112,3 +112,19 @@ Source: `src/popup_ui.rs` (`paste_menu_ui`). A 200px menu in the same frame as t
 ## NotesTransferSection
 
 Source: `src/settings.rs` (Storage page, "Notes" section). Between History and Data Location, after a hairline: the section title, then "Export notes as Markdown" and "Import notes" as secondary buttons on one line, a muted line saying what each does, and the last result under it (`accent-text` for done, `err` for a problem). While the file picker is open the popup is hidden; it comes back on the Notes tab with "Imported n notes" in the status line, or on this page when the picker is cancelled.
+
+## FilterChips
+
+Source: `src/popup_ui.rs` (`filter_chips`, `label_chip`). Shown under the tabs only while searching: four 24px chips (Links, Images, Code, Today) in the label chip style, `ink` with `on-ink` text when the filter is in the query, outlined otherwise. A click rewrites the query, keeps focus in the search box and puts the cursor at the end.
+
+## QuickKeyCaps
+
+Source: `src/popup_ui.rs` (`paint_quick_key`). While Alt (Option) is held, each of the first nine rows shows a key cap at its right edge ("Alt+1", "⌥1"): `text` on `card` with a 1px `border-strong` outline. The row's hover buttons are hidden while the caps show, so nothing overlaps.
+
+## MergeBar
+
+Source: `src/popup_ui.rs` (`merge_bar`, `paint_check_circle`). While rows are picked, text rows get a check circle before the title (filled `accent` with a white check when picked, a `border-active` ring otherwise) and picked rows use the selection tint. A 38px `accent-soft` bar with the panel radius sits under the list, above the footer, so rows under the pointer never move: "n selected" in 13.5px semibold on the left, then "Clear" (secondary) and "Paste together" (primary, enabled from 2 rows) on the right.
+
+## SensitiveAndIgnoredApps
+
+Source: `src/settings.rs` (Capture page: `clear_sensitive_control`, `SettingsPanel::ignored_apps`). After Auto-Paste and a hairline: "Clear Sensitive Copies" as a five-part segmented control (Off, 1 min, 5 min, 15 min, 1 hour) with a muted line under it. After another hairline: "Ignore Apps", a muted line, the listed apps as removable chips ("Slack ×"), a text field with an "Add" primary button, and "Recently copied from:" with "+ app" chips. On Linux a muted line says it works on X11 only. History rows add "deletes in n min" and "from app" to their sub line.

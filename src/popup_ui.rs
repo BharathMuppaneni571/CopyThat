@@ -455,6 +455,8 @@ pub enum UiAction {
     SetNoteArchived(Uuid, bool),
     /// Paste (or copy) a text entry or note changed as picked.
     PasteAs(PasteTarget, PasteAs),
+    /// Paste these text entries as one block, one per line, in this order.
+    PasteMerged(Vec<Uuid>),
     Close,
     Settings(SettingsAction),
 }
@@ -519,6 +521,9 @@ pub struct PopupUi {
     pub settings_panel: SettingsPanel,
     pub about: About,
     focus_search: bool,
+    /// Put the search cursor at the end on the next frame (after a filter
+    /// chip rewrote the query).
+    search_cursor_end: bool,
     pub focus_editor: bool,
     /// Note editor: the title field (the body uses `editor`), and the note
     /// being edited (None = a new note).
@@ -547,6 +552,10 @@ pub struct PopupUi {
     // tab's count.
     cache_key: Option<(u64, u64, String, Tab, bool, Option<PendingDelete>)>,
     cache: Vec<Row>,
+    /// Text entries picked to paste together, in the order they were
+    /// picked. While any are picked the list shows a check circle on each
+    /// text row and a plain click picks or unpicks.
+    marked: Vec<Uuid>,
     tab_counts: [usize; 3],
     /// The Notes tab shows archived notes instead of the others.
     show_archived: bool,
@@ -581,6 +590,7 @@ impl PopupUi {
             settings_panel: panel,
             about: About::default(),
             focus_search: false,
+            search_cursor_end: false,
             focus_editor: false,
             note_title: String::new(),
             editing_note: None,
@@ -596,6 +606,7 @@ impl PopupUi {
             select_id_after_refresh: None,
             cache_key: None,
             cache: Vec::new(),
+            marked: Vec::new(),
             tab_counts: [0; 3],
             show_archived: false,
             archived_count: 0,
@@ -625,6 +636,7 @@ impl PopupUi {
         self.label_menu = None;
         self.paste_menu = None;
         self.show_archived = false;
+        self.marked.clear();
         self.close_preview();
         // It opens from a hotkey many times a day, so it shows at once,
         // like whatever the hotkey opened it on.
@@ -841,6 +853,10 @@ impl PopupUi {
         if self.view == View::List {
             self.tab_bar(ui);
             ui.add_space(4.0);
+            if self.searching() {
+                self.filter_chips(ui);
+                ui.add_space(4.0);
+            }
         }
         // Already faded by `e_view` when the whole view is new.
         ui.multiply_opacity(if e_view < 1.0 {
@@ -865,6 +881,13 @@ impl PopupUi {
                     disk_usage: on_storage.then(|| store::disk_usage(data.store)),
                     large_files: on_storage.then(|| store::scan_large_files(data.store, 10)),
                     images_dir: data.store.images_dir(),
+                    recent_apps: if self.settings_panel.page
+                        == crate::settings::SettingsPage::Capture
+                    {
+                        data.store.recent_source_apps(12)
+                    } else {
+                        Vec::new()
+                    },
                 };
                 let h = ui.available_height() - FOOTER_H;
                 ui.allocate_ui(vec2(ui.available_width(), h), |ui| {
@@ -1574,8 +1597,21 @@ impl PopupUi {
             }
             View::List => {}
         }
+        if esc && !self.marked.is_empty() {
+            self.marked.clear();
+            return;
+        }
         if esc {
             out.push(UiAction::Close);
+            return;
+        }
+        // Alt+1…9 (Option on macOS) pastes that row of the list at once.
+        if let Some(n) = quick_paste_key(ctx) {
+            match self.cache.get(n) {
+                Some(Row::Entry(i)) => out.push(UiAction::Choose(data.store.entries[*i].id)),
+                Some(Row::Note(i)) => out.push(UiAction::CopyNote(data.notes.notes[*i].id)),
+                None => {}
+            }
             return;
         }
         if let Some(tab) = tab_shortcut(ctx, self.tab) {
@@ -1585,6 +1621,24 @@ impl PopupUi {
         let len = self.cache.len();
         // Shift+Enter is taken first, so plain Enter does not also match it.
         let paste_as = ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Enter));
+        // Shift+↑/↓ picks rows to paste together, like Shift-selecting.
+        let (ext_down, ext_up) = ctx.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::SHIFT, Key::ArrowDown),
+                i.consume_key(Modifiers::SHIFT, Key::ArrowUp),
+            )
+        });
+        if (ext_down || ext_up) && len > 0 {
+            self.mark_row(self.selected, data, true);
+            self.selected = if ext_down {
+                (self.selected + 1).min(len - 1)
+            } else {
+                self.selected.saturating_sub(1)
+            };
+            self.mark_row(self.selected, data, true);
+            self.scroll_to_selected = true;
+            return;
+        }
         let (down, up, enter, pin, delete, edit, to_note) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
@@ -1615,6 +1669,10 @@ impl PopupUi {
             if let Some(target) = target {
                 self.open_paste_menu(target, anchor);
             }
+            return;
+        }
+        if enter && !self.marked.is_empty() {
+            out.push(UiAction::PasteMerged(self.marked.clone()));
             return;
         }
         match self.selected_row() {
@@ -1658,6 +1716,54 @@ impl PopupUi {
             }
             None => {}
         }
+    }
+
+    /// Pick (`on`) or unpick the text entry on list row `row`. Notes and
+    /// images cannot be pasted together, so they are left alone.
+    fn mark_row(&mut self, row: usize, data: &PopupData<'_>, on: bool) {
+        let Some(Row::Entry(i)) = self.cache.get(row) else {
+            return;
+        };
+        let entry = &data.store.entries[*i];
+        if entry.kind != EntryKind::Text {
+            return;
+        }
+        let pos = self.marked.iter().position(|&id| id == entry.id);
+        match (on, pos) {
+            (true, None) => self.marked.push(entry.id),
+            (false, Some(p)) => {
+                self.marked.remove(p);
+            }
+            _ => {}
+        }
+    }
+
+    fn is_marked(&self, row: usize, data: &PopupData<'_>) -> bool {
+        matches!(self.cache.get(row), Some(Row::Entry(i))
+            if self.marked.contains(&data.store.entries[*i].id))
+    }
+
+    /// A click on list row `row` with Ctrl/⌘ (or any click while rows are
+    /// picked) picks or unpicks it; with Shift it picks every row from the
+    /// current one to it. Returns false for a plain click.
+    fn pick_click(&mut self, row: usize, data: &PopupData<'_>, mods: Modifiers) -> bool {
+        if mods.shift {
+            let (a, b) = if row < self.selected {
+                (row, self.selected)
+            } else {
+                (self.selected, row)
+            };
+            for r in a..=b {
+                self.mark_row(r, data, true);
+            }
+        } else if mods.command || !self.marked.is_empty() {
+            let on = !self.is_marked(row, data);
+            self.mark_row(row, data, on);
+        } else {
+            return false;
+        }
+        self.selected = row;
+        true
     }
 
     fn back_to_list(&mut self) {
@@ -1850,6 +1956,15 @@ impl PopupUi {
             resp.request_focus();
             self.focus_search = false;
         }
+        if std::mem::take(&mut self.search_cursor_end)
+            && let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id)
+        {
+            let end = egui::text::CCursor::new(self.query.chars().count());
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(end)));
+            state.store(ui.ctx(), id);
+        }
         if resp.changed() {
             self.selected = 0;
             self.scroll_to_selected = true;
@@ -1874,6 +1989,35 @@ impl PopupUi {
         };
         if let Some(i) = theme::segmented(ui, "popup-tabs", &refs, active) {
             self.set_tab(Tab::ALL[i]);
+        }
+    }
+
+    /// While searching: chips that add or remove a filter word (`link:`,
+    /// `image:`, `code:`, `today:`), the same as typing it.
+    fn filter_chips(&mut self, ui: &mut egui::Ui) {
+        use crate::smart::{DayFilter, KindFilter, Query};
+        let q = Query::parse(&self.query);
+        let chips = [
+            (t("Links"), "link:", q.kind == Some(KindFilter::Link)),
+            (t("Images"), "image:", q.kind == Some(KindFilter::Image)),
+            (t("Code"), "code:", q.kind == Some(KindFilter::Code)),
+            (t("Today"), "today:", q.day == Some(DayFilter::Today)),
+        ];
+        let mut picked = None;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.add_space(2.0);
+            for (label, word, on) in chips {
+                if label_chip(ui, label, on, true) {
+                    picked = Some((word, on));
+                }
+            }
+        });
+        if let Some((word, on)) = picked {
+            self.query = toggle_filter_word(&self.query, word, !on);
+            self.search_cursor_end = true;
+            self.selected = 0;
+            self.focus_search = true;
         }
     }
 
@@ -1912,6 +2056,52 @@ impl PopupUi {
             } else {
                 self.status = None;
             }
+        }
+    }
+
+    /// Under the list while rows are picked: how many, and the buttons to
+    /// paste them as one block or to stop picking. It sits at the bottom so
+    /// the rows under the pointer never move when it appears.
+    fn merge_bar(&mut self, ui: &mut egui::Ui, out: &mut Vec<UiAction>) {
+        if self.marked.is_empty() || self.view != View::List {
+            return;
+        }
+        ui.add_space(MERGE_BAR_GAP);
+        let c = theme::p();
+        let n = self.marked.len();
+        let (mut paste, mut clear) = (false, false);
+        egui::Frame::new()
+            .fill(c.accent_soft)
+            .corner_radius(CornerRadius::same(theme::panel_radius()))
+            .inner_margin(egui::Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(tf("{0} selected", &[&n]))
+                            .font(theme::semibold(theme::size::CALLOUT))
+                            .color(c.text),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        paste = ui
+                            .add_enabled(
+                                n >= 2,
+                                theme::primary_button(t("Paste together"))
+                                    .min_size(vec2(0.0, 26.0)),
+                            )
+                            .on_hover_text("Enter")
+                            .clicked();
+                        clear = ui
+                            .add(theme::secondary_button(t("Clear")).min_size(vec2(0.0, 26.0)))
+                            .on_hover_text("Esc")
+                            .clicked();
+                    });
+                });
+            });
+        if paste {
+            out.push(UiAction::PasteMerged(self.marked.clone()));
+        } else if clear {
+            self.marked.clear();
         }
     }
 
@@ -2011,11 +2201,17 @@ impl PopupUi {
             View::Settings => (vec![("Esc".into(), "Back")], "Esc back to the list"),
         };
         let all = if self.view == View::List {
-            format!("{} · {}", t(all), t("Shift+Enter paste as"))
+            format!(
+                "{} · {} · {}",
+                t(all),
+                t("Shift+Enter paste as"),
+                t("Alt+1-9 paste that row · Shift+click pick several")
+            )
         } else {
             t(all).to_string()
         };
         let all = all
+            .replace("Alt+", &alt_key(""))
             .replace("Ctrl+", &command_key(""))
             .replace("{0}", &data.popup_hotkey);
         // The footer strip is also a drag handle for moving the window.
@@ -2204,7 +2400,13 @@ impl PopupUi {
         {
             self.archive_bar(ui);
         }
-        let list_h = ui.available_height() - FOOTER_H;
+        // Room for the merge bar under the list while rows are picked.
+        let bar_h = if self.marked.is_empty() {
+            0.0
+        } else {
+            MERGE_BAR_GAP + MERGE_BAR_H
+        };
+        let list_h = ui.available_height() - FOOTER_H - bar_h;
         let list_rect =
             egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), list_h));
         let mut hovered_row: Option<(Uuid, egui::Rect)> = None;
@@ -2278,7 +2480,14 @@ impl PopupUi {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let width = ui.available_width();
-                let text_w = width - PAD_X * 2.0;
+                // While rows are picked to paste together, entry rows make
+                // room for a check circle at the left.
+                let merging = !self.marked.is_empty();
+                let check_w = if merging { CHECK_W } else { 0.0 };
+                let text_w = width - PAD_X * 2.0 - check_w;
+                // Alt held: rows 1–9 show the digit that pastes them.
+                let alt = ui.input(|i| i.modifiers.alt && !i.modifiers.command);
+                let mut quick_rects: Vec<egui::Rect> = Vec::new();
                 // Search results span all tabs and the Pinned tab holds
                 // notes and copied items, so both get section headers.
                 let searching = self.searching();
@@ -2302,6 +2511,9 @@ impl PopupUi {
                             let note = &data.notes.notes[n];
                             let (rect, hovered, action) =
                                 self.note_row(ui, note, row, width, now, scroll_to);
+                            if row < 9 {
+                                quick_rects.push(rect);
+                            }
                             if hovered {
                                 hovered_row = Some((note.id, rect));
                             }
@@ -2314,6 +2526,7 @@ impl PopupUi {
                     };
                     let entry = &store.entries[i];
                     let selected = row == self.selected;
+                    let marked = self.marked.contains(&entry.id);
                     let sub = sub_label(entry, now);
                     let c = theme::p();
                     let sub_color = if entry.pinned {
@@ -2345,6 +2558,9 @@ impl PopupUi {
                     };
                     let h = PAD_Y + content_h + 4.0 + sub_g.size().y + PAD_Y;
                     let (rect, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
+                    if row < 9 {
+                        quick_rects.push(rect);
+                    }
 
                     // Collect button rects so we can check if the click
                     // landed on a button vs the row body.
@@ -2352,11 +2568,14 @@ impl PopupUi {
 
                     if ui.is_rect_visible(rect) {
                         let p = ui.painter();
-                        let bg = row_fill(selected, resp.hovered());
+                        let bg = row_fill(selected || marked, resp.hovered());
                         paint_row_bg(p, rect, bg);
                         let x0 = rect.left() + PAD_X;
                         let y0 = rect.top() + PAD_Y;
-                        let tx = x0;
+                        let tx = x0 + check_w;
+                        if merging && entry.kind == EntryKind::Text {
+                            paint_check_circle(p, pos2(x0 + 7.0, rect.center().y), marked);
+                        }
                         if let Some(g) = &title_g {
                             p.galley(pos2(tx, y0), g.clone(), c.text);
                         } else if let Some(tex) = &thumb {
@@ -2412,7 +2631,9 @@ impl PopupUi {
                         // Buttons are painted here but NOT given their own
                         // `interact`. Instead we record each rect + action and
                         // use the pointer position to decide what was clicked.
-                        if resp.hovered() || selected {
+                        // While Alt shows the quick-paste keys, the key cap
+                        // takes the place of the buttons.
+                        if (resp.hovered() || selected) && !(alt && row < 9) {
                             let btn_sz = 22.0;
                             let btn_gap = 4.0;
                             let cy = rect.center().y;
@@ -2516,9 +2737,17 @@ impl PopupUi {
                                 other => row_actions.push(other.clone()),
                             }
                         } else {
-                            self.selected = row;
-                            clicked = Some(entry.id);
+                            let mods = ui.input(|i| i.modifiers);
+                            if !self.pick_click(row, data, mods) {
+                                self.selected = row;
+                                clicked = Some(entry.id);
+                            }
                         }
+                    }
+                }
+                if alt {
+                    for (n, rect) in quick_rects.iter().enumerate() {
+                        paint_quick_key(ui, *rect, n + 1);
                     }
                 }
             });
@@ -2527,6 +2756,7 @@ impl PopupUi {
             out.push(UiAction::Choose(id));
         }
         out.extend(row_actions);
+        self.merge_bar(ui, out);
         // No row preview over an open note menu.
         let hovered_row = hovered_row.filter(|_| !self.menu_open());
         self.hover_preview(ui, data, hovered_row, list_rect);
@@ -2741,7 +2971,8 @@ impl PopupUi {
             // Hover buttons, right to left: delete, copy, archive, pin,
             // reminder, color and labels (same scheme as history rows:
             // painted here, hit-tested on click).
-            if resp.hovered() || selected {
+            let quick_key_shown = row < 9 && ui.input(|i| i.modifiers.alt && !i.modifiers.command);
+            if (resp.hovered() || selected) && !quick_key_shown {
                 let (size, gap) = (22.0, 4.0);
                 let cy = rect.center().y;
                 let bg_w = 6.0 * (size + gap) + 10.0;
@@ -3008,9 +3239,100 @@ impl PopupUi {
     }
 }
 
+/// Room for the check circle while rows are picked to paste together.
+const CHECK_W: f32 = 22.0;
+/// Height of the merge bar (its frame) and the gap above it.
+const MERGE_BAR_H: f32 = 38.0;
+const MERGE_BAR_GAP: f32 = 6.0;
+
+/// A 14 px pick circle: filled with a check when picked, a ring otherwise.
+fn paint_check_circle(p: &egui::Painter, center: egui::Pos2, on: bool) {
+    let c = theme::p();
+    if on {
+        p.circle_filled(center, 7.0, c.accent);
+        let s = Stroke::new(1.6, egui::Color32::WHITE);
+        p.line_segment([center + vec2(-3.2, 0.2), center + vec2(-0.9, 2.5)], s);
+        p.line_segment([center + vec2(-0.9, 2.5), center + vec2(3.4, -2.4)], s);
+    } else {
+        p.circle_stroke(center, 6.5, Stroke::new(1.2, c.border_active));
+    }
+}
+
+/// The digit that pastes a row (Alt+digit), as a key cap at the row's
+/// right edge, drawn while Alt is held.
+fn paint_quick_key(ui: &egui::Ui, row: egui::Rect, n: usize) {
+    let c = theme::p();
+    let p = ui.painter();
+    let g = p.layout_no_wrap(
+        format!("{}{n}", alt_key("")),
+        theme::semibold(theme::size::CAPTION),
+        c.text,
+    );
+    let size = vec2(g.size().x + 10.0, 18.0);
+    let cap = egui::Rect::from_min_size(
+        pos2(row.right() - PAD_X - size.x, row.center().y - size.y / 2.0),
+        size,
+    );
+    p.rect(
+        cap,
+        4.0,
+        c.card,
+        Stroke::new(1.0, c.border_strong),
+        StrokeKind::Inside,
+    );
+    p.galley(cap.center() - g.size() / 2.0, g, c.text);
+}
+
+/// "Alt+" before a key, or "⌥" on macOS.
+fn alt_key(key: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("⌥{key}")
+    } else {
+        format!("Alt+{key}")
+    }
+}
+
+/// Alt+1…9 (Option on macOS): the list row to paste, counted from 0.
+fn quick_paste_key(ctx: &egui::Context) -> Option<usize> {
+    const KEYS: [Key; 9] = [
+        Key::Num1,
+        Key::Num2,
+        Key::Num3,
+        Key::Num4,
+        Key::Num5,
+        Key::Num6,
+        Key::Num7,
+        Key::Num8,
+        Key::Num9,
+    ];
+    ctx.input_mut(|i| KEYS.iter().position(|&k| i.consume_key(Modifiers::ALT, k)))
+}
+
+/// The search text with `word` switched on or off. A kind word (`link:`,
+/// `image:`, `code:`) replaces any other kind word, and a day word any other
+/// day word, since only one of each can apply.
+fn toggle_filter_word(query: &str, word: &str, on: bool) -> String {
+    const KINDS: [&str; 5] = ["link:", "links:", "image:", "images:", "code:"];
+    const DAYS: [&str; 2] = ["today:", "yesterday:"];
+    let group: &[&str] = if DAYS.contains(&word) { &DAYS } else { &KINDS };
+    let mut words: Vec<&str> = query
+        .split_whitespace()
+        .filter(|w| !group.contains(&w.to_lowercase().as_str()))
+        .collect();
+    if on {
+        words.insert(0, word);
+    }
+    let mut out = words.join(" ");
+    // A trailing space lets the user type the search words straight after.
+    if !out.is_empty() {
+        out.push(' ');
+    }
+    out
+}
+
 /// A label chip that toggles: ink when on, outlined when off. Returns true
 /// when clicked.
-fn label_chip(ui: &mut egui::Ui, label: &str, on: bool, enabled: bool) -> bool {
+pub(crate) fn label_chip(ui: &mut egui::Ui, label: &str, on: bool, enabled: bool) -> bool {
     let c = theme::p();
     let color = if on { c.on_ink } else { c.text };
     let g = ui.painter().layout_no_wrap(
@@ -3216,6 +3538,14 @@ fn sub_label(entry: &Entry, now: chrono::DateTime<Utc>) -> String {
     }
     if entry.manual {
         parts.push(t("manual").into());
+    }
+    if let Some(at) = entry.expires_at.filter(|_| !entry.pinned) {
+        // Round up, so "1 min" shows until the copy is gone.
+        let minutes = ((at - now).num_seconds().max(0) + 59) / 60;
+        parts.push(tf("deletes in {0} min", &[&minutes.max(1)]));
+    }
+    if let Some(app) = &entry.source_app {
+        parts.push(tf("from {0}", &[app]));
     }
     parts.push(store::relative_time(entry.updated_at, now));
     parts.join(" · ")
@@ -3424,11 +3754,39 @@ mod tests {
     }
 
     #[test]
+    fn filter_words_toggle() {
+        assert_eq!(toggle_filter_word("vendor", "link:", true), "link: vendor ");
+        assert_eq!(
+            toggle_filter_word("link: vendor", "code:", true),
+            "code: vendor "
+        );
+        assert_eq!(
+            toggle_filter_word("Link: vendor", "link:", false),
+            "vendor "
+        );
+        assert_eq!(
+            toggle_filter_word("code: x", "today:", true),
+            "today: code: x "
+        );
+        assert_eq!(toggle_filter_word("today:", "today:", false), "");
+    }
+
+    #[test]
     fn sub_labels() {
         let now = Utc::now();
         let mut e = Entry::new_text("x".into(), Source::Manual);
         assert_eq!(sub_label(&e, now), "manual · just now");
         e.pinned = true;
         assert_eq!(sub_label(&e, now), "Pinned · manual · just now");
+
+        let mut e = Entry::new_text("481 902".into(), Source::Clipboard);
+        e.source_app = Some("Safari".into());
+        e.expires_at = Some(now + chrono::Duration::seconds(250));
+        assert_eq!(
+            sub_label(&e, now),
+            "deletes in 5 min · from Safari · just now"
+        );
+        e.pinned = true;
+        assert_eq!(sub_label(&e, now), "Pinned · from Safari · just now");
     }
 }

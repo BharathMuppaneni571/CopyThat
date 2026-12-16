@@ -37,6 +37,39 @@ pub fn clipboard_is_marked_sensitive() -> bool {
     false
 }
 
+/// The focused window's app, by its X11 class (for example "firefox" or
+/// "KeePassXC"). None on Wayland, where other apps' windows are hidden from
+/// us, or when xdotool is missing.
+pub fn foreground_app_name() -> Option<String> {
+    let run = |cmd: &mut Command| {
+        let out = cmd.output().ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    if let Some(class) =
+        run(Command::new("xdotool").args(["getactivewindow", "getwindowclassname"]))
+    {
+        return Some(class);
+    }
+    // Older xdotool has no getwindowclassname: read WM_CLASS with xprop.
+    let window = foreground_window()?;
+    let prop = run(Command::new("xprop").args(["-id", &window.0.to_string(), "WM_CLASS"]))?;
+    wm_class_name(&prop)
+}
+
+/// The class (second string) from xprop's `WM_CLASS(STRING) = "a", "B"`.
+fn wm_class_name(prop: &str) -> Option<String> {
+    let (_, values) = prop.split_once('=')?;
+    let names: Vec<&str> = values
+        .split(',')
+        .map(|v| v.trim().trim_matches('"'))
+        .filter(|v| !v.is_empty())
+        .collect();
+    names.last().map(|s| s.to_string())
+}
+
 // ---------------------------------------------------------------- windows
 
 /// The window that currently has keyboard focus.
@@ -465,5 +498,23 @@ pub fn set_start_with_windows(enable: bool, exe_path: &str) -> std::io::Result<(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_wm_class() {
+        assert_eq!(
+            wm_class_name(r#"WM_CLASS(STRING) = "keepassxc", "KeePassXC""#).as_deref(),
+            Some("KeePassXC")
+        );
+        assert_eq!(
+            wm_class_name(r#"WM_CLASS(STRING) = "xterm""#).as_deref(),
+            Some("xterm")
+        );
+        assert_eq!(wm_class_name("WM_CLASS:  not found."), None);
     }
 }

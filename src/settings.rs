@@ -99,6 +99,12 @@ pub struct Settings {
     /// Custom data directory path. None = default (%APPDATA%\CopyThat).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_dir: Option<String>,
+    /// Copies that look like a one-time code, card number, key or password
+    /// are deleted this many minutes after they are copied. 0 = never.
+    pub clear_sensitive_minutes: u32,
+    /// Apps whose copies are never saved, by name as the system reports it
+    /// (matched without regard to case).
+    pub ignored_apps: Vec<String>,
 }
 
 impl Default for Settings {
@@ -121,8 +127,33 @@ impl Default for Settings {
             reduce_motion: None,
             language: LANGUAGE_AUTO.to_string(),
             data_dir: None,
+            clear_sensitive_minutes: DEFAULT_CLEAR_SENSITIVE_MINUTES,
+            ignored_apps: Vec::new(),
         }
     }
+}
+
+/// Minutes before a copy that looks sensitive is deleted, by default.
+pub const DEFAULT_CLEAR_SENSITIVE_MINUTES: u32 = 5;
+/// The longest wait that can be picked, in minutes.
+pub const MAX_CLEAR_SENSITIVE_MINUTES: u32 = 60;
+
+/// True when `app` (as the system names it) is on the `ignored` list:
+/// the same name in any case, or the name followed by a version or
+/// edition ("1Password" matches "1Password 7").
+pub fn app_is_ignored(ignored: &[String], app: &str) -> bool {
+    let app = app.trim().to_lowercase();
+    let app = app.strip_suffix(".exe").unwrap_or(&app);
+    !app.is_empty()
+        && ignored.iter().any(|name| {
+            let name = name.trim().to_lowercase();
+            let name = name.strip_suffix(".exe").unwrap_or(&name);
+            !name.is_empty()
+                && (app == name
+                    || app
+                        .strip_prefix(name)
+                        .is_some_and(|rest| rest.starts_with(' ')))
+        })
 }
 
 /// 0 stays 0 (unlimited); anything else is clamped to 20..=1000.
@@ -170,6 +201,17 @@ impl Settings {
         if self.resume_capture_mode == CaptureMode::Paused {
             self.resume_capture_mode = CaptureMode::Always;
         }
+        self.clear_sensitive_minutes = self
+            .clear_sensitive_minutes
+            .min(MAX_CLEAR_SENSITIVE_MINUTES);
+        let mut apps: Vec<String> = Vec::new();
+        for app in self.ignored_apps.drain(..) {
+            let app = app.trim().to_string();
+            if !app.is_empty() && !apps.iter().any(|a| a.eq_ignore_ascii_case(&app)) {
+                apps.push(app);
+            }
+        }
+        self.ignored_apps = apps;
     }
 
     /// The user colours, parsed (None = design default).
@@ -245,6 +287,10 @@ pub enum SettingsAction {
     SetDataDir(Option<String>),
     /// Delete a file from the images directory by name.
     DeleteStorageFile(String),
+    /// 0 = keep copies that look sensitive like any other.
+    SetClearSensitiveMinutes(u32),
+    /// The apps whose copies are never saved.
+    SetIgnoredApps(Vec<String>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -311,6 +357,8 @@ pub struct SettingsPanel {
     /// The last notes export's result.
     pub notes_status: Option<Result<String, String>>,
     preview: Option<StoragePreview>,
+    /// The app name typed into "Ignore apps", not yet added.
+    pub ignore_input: String,
     /// The page on screen and when it appeared, for its fade.
     page_shown: Option<(SettingsPage, f64)>,
 }
@@ -383,6 +431,23 @@ pub struct PanelData<'a> {
     pub large_files: Option<Vec<crate::store::StorageFileInfo>>,
     /// The store's images folder; previews read from here.
     pub images_dir: &'a std::path::Path,
+    /// Apps that copies in history came from, newest first, for the
+    /// "Ignore apps" suggestions. Only set on the Capture page.
+    pub recent_apps: Vec<String>,
+}
+
+/// The choices for "Clear sensitive copies", in minutes (0 = off).
+const CLEAR_SENSITIVE_CHOICES: [u32; 5] = [0, 1, 5, 15, 60];
+
+/// Labels for [`CLEAR_SENSITIVE_CHOICES`] (translated at runtime).
+fn clear_sensitive_labels() -> [String; 5] {
+    [
+        t("Off").to_string(),
+        tf("{0} min", &[&1]),
+        tf("{0} min", &[&5]),
+        tf("{0} min", &[&15]),
+        t("1 hour").to_string(),
+    ]
 }
 
 /// Segmented-control labels for Capture Mode (translated at runtime).
@@ -807,6 +872,104 @@ impl SettingsPanel {
             &mut auto_paste,
         ) {
             out.push(SettingsAction::SetAutoPaste(auto_paste));
+        }
+
+        ui.add_space(6.0);
+        theme::hairline(ui);
+        ui.add_space(6.0);
+        clear_sensitive_control(ui, s, out);
+
+        ui.add_space(6.0);
+        theme::hairline(ui);
+        ui.add_space(6.0);
+        self.ignored_apps(ui, d, out);
+    }
+
+    /// "Ignore apps": the list, a field to add a name, and suggestions taken
+    /// from the apps that copies in history came from.
+    fn ignored_apps(
+        &mut self,
+        ui: &mut egui::Ui,
+        d: &PanelData<'_>,
+        out: &mut Vec<SettingsAction>,
+    ) {
+        let s = d.settings;
+        theme::section_title(ui, t("Ignore Apps"));
+        theme::muted(ui, t("Copies made in these apps are never saved."));
+        ui.add_space(4.0);
+
+        let mut remove = None;
+        if s.ignored_apps.is_empty() {
+            theme::muted(ui, t("No apps yet."));
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                for (i, name) in s.ignored_apps.iter().enumerate() {
+                    if crate::popup_ui::label_chip(ui, &format!("{name}  ×"), false, true) {
+                        remove = Some(i);
+                    }
+                }
+            });
+        }
+        if let Some(i) = remove {
+            let mut apps = s.ignored_apps.clone();
+            apps.remove(i);
+            out.push(SettingsAction::SetIgnoredApps(apps));
+        }
+
+        ui.add_space(6.0);
+        let row_w = ui.available_width();
+        let mut add = None;
+        ui.horizontal(|ui| {
+            let field_w = row_w - 80.0 - 8.0;
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut self.ignore_input)
+                    .desired_width(field_w)
+                    .margin(egui::Margin::symmetric(8, 7))
+                    .hint_text(t("App name, like 1Password")),
+            );
+            let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let button = theme::primary_button(t("Add")).min_size(egui::vec2(72.0, 34.0));
+            if ui
+                .add_enabled(!self.ignore_input.trim().is_empty(), button)
+                .clicked()
+                || enter
+            {
+                add = Some(self.ignore_input.trim().to_string());
+            }
+        });
+
+        let suggestions: Vec<&String> = d
+            .recent_apps
+            .iter()
+            .filter(|a| !app_is_ignored(&s.ignored_apps, a))
+            .take(6)
+            .collect();
+        if !suggestions.is_empty() {
+            ui.add_space(6.0);
+            theme::muted(ui, t("Recently copied from:"));
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                for app in suggestions {
+                    if crate::popup_ui::label_chip(ui, &format!("+ {app}"), false, true) {
+                        add = Some(app.clone());
+                    }
+                }
+            });
+        }
+        if cfg!(target_os = "linux") {
+            ui.add_space(4.0);
+            theme::muted(ui, t("On Linux this works on X11, not Wayland."));
+        }
+
+        if let Some(name) = add.filter(|n| !n.is_empty()) {
+            self.ignore_input.clear();
+            if !app_is_ignored(&s.ignored_apps, &name) {
+                let mut apps = s.ignored_apps.clone();
+                apps.push(name);
+                out.push(SettingsAction::SetIgnoredApps(apps));
+            }
         }
     }
 
@@ -1422,6 +1585,31 @@ fn sidebar(ui: &mut egui::Ui, current: SettingsPage) -> Option<SettingsPage> {
     clicked
 }
 
+/// "Clear sensitive copies": how long a copy that looks like a code, card
+/// number, key or password stays in history.
+fn clear_sensitive_control(ui: &mut egui::Ui, s: &Settings, out: &mut Vec<SettingsAction>) {
+    theme::section_title(ui, t("Clear Sensitive Copies"));
+    let labels = clear_sensitive_labels();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let idx = CLEAR_SENSITIVE_CHOICES
+        .iter()
+        .position(|m| *m >= s.clear_sensitive_minutes)
+        .unwrap_or(CLEAR_SENSITIVE_CHOICES.len() - 1);
+    if let Some(i) = theme::segmented(ui, "clear_sensitive", &labels, idx) {
+        out.push(SettingsAction::SetClearSensitiveMinutes(
+            CLEAR_SENSITIVE_CHOICES[i],
+        ));
+    }
+    theme::muted(
+        ui,
+        if s.clear_sensitive_minutes == 0 {
+            t("Codes, card numbers, keys and passwords are kept like any other copy.").to_string()
+        } else {
+            t("Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.").to_string()
+        },
+    );
+}
+
 fn capture_mode_control(ui: &mut egui::Ui, s: &Settings, out: &mut Vec<SettingsAction>) {
     theme::section_title(ui, t("Capture Mode"));
     let idx = CaptureMode::ALL
@@ -1595,5 +1783,35 @@ mod tests {
         s.sanitize();
         assert_eq!(s.hotkey, DEFAULT_HOTKEY);
         assert_eq!(s.max_entries, MIN_MAX_ENTRIES);
+    }
+
+    #[test]
+    fn ignored_apps_match_by_name() {
+        let list = vec![
+            "1Password".to_string(),
+            "KeePassXC".to_string(),
+            "chrome.exe".to_string(),
+        ];
+        assert!(app_is_ignored(&list, "1password"));
+        assert!(app_is_ignored(&list, "1Password 7"));
+        assert!(app_is_ignored(&list, "keepassxc"));
+        assert!(app_is_ignored(&list, "chrome"));
+        assert!(app_is_ignored(&list, "Chrome.EXE"));
+        assert!(!app_is_ignored(&list, "1Password7"));
+        assert!(!app_is_ignored(&list, "KeePass"));
+        assert!(!app_is_ignored(&list, ""));
+        assert!(!app_is_ignored(&[], "chrome"));
+
+        let mut s = Settings {
+            ignored_apps: vec![" Slack ".into(), "slack".into(), "".into(), "Notes".into()],
+            clear_sensitive_minutes: 500,
+            ..Settings::default()
+        };
+        s.sanitize();
+        assert_eq!(s.ignored_apps, ["Slack", "Notes"]);
+        assert_eq!(s.clear_sensitive_minutes, MAX_CLEAR_SENSITIVE_MINUTES);
+        let old: Settings = serde_json::from_str(r#"{"hotkey":"Ctrl+Shift+V"}"#).unwrap();
+        assert_eq!(old.clear_sensitive_minutes, DEFAULT_CLEAR_SENSITIVE_MINUTES);
+        assert!(old.ignored_apps.is_empty());
     }
 }

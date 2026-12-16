@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+Added
+- Search filters. Start a search with `link:`, `image:`, `code:`, `today:`
+  or `yesterday:` to show only links, pictures, code or what was copied that
+  day, alone or with other words ("code: cargo"). While you search, chips
+  under the tabs add or remove the filters with one click.
+- Quick paste. Hold Alt (Option on macOS) to see a key on each of the first
+  nine rows, then press Alt+1 to Alt+9 to paste that row. Ctrl+1 to 3 still
+  switch tabs.
+- Paste several copies as one. Ctrl+click (Cmd+click on macOS) or
+  Shift+click rows, or use Shift+↑↓, then press Enter or "Paste together".
+  The copies are joined line by line in the order you picked them. Esc or
+  "Clear" stops picking.
+- Clear sensitive copies (Settings → Capture). A copy that looks like a
+  one-time code, a card number, an API key or a password is deleted after
+  5 minutes by default (Off, 1, 5, 15 or 60 minutes). The row shows
+  "deletes in n min". Pinning a copy keeps it. Copies made with the capture
+  hotkey and copies already in history are never deleted this way.
+- Ignore apps (Settings → Capture). Copies made in apps on this list are
+  never saved. Apps you copied from recently are offered as one-click
+  suggestions. Works on Windows, macOS and Linux (X11 only; Wayland does not
+  say which app is in front).
+- Each copy remembers the app it came from, shown on the row ("from
+  Safari").
+
 Changed
 - Navigation feels smoother. Tabs, screens and the Settings menu now move
   with one soft spring (0.35 s, no bounce) that does most of its travel in

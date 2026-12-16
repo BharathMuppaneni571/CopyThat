@@ -33,6 +33,8 @@ All versions and release notes are on the [Releases page](https://github.com/Bha
 - **Instant history.** Everything you copy is saved and searchable. Press `Ctrl+Shift+V` and start typing.
 - **Search inside screenshots.** Built-in OCR reads the text in copied images, fully offline.
 - **Typo-tolerant search.** Fuzzy matching finds "recieve" when you saved "receive".
+- **Search filters.** `link:`, `image:`, `code:`, `today:` and `yesterday:` narrow a search; chips under the tabs add them with a click.
+- **Quick paste and merge.** `Alt+1`–`9` pastes one of the first nine rows; pick several rows to paste them as one block.
 - **Auto-paste.** Pick an entry and it is pasted straight into the app you came from.
 - **Pinned snippets.** Pin what you reuse; pinned entries are never cleaned up. Add your own snippets by hand.
 - **Notes.** A Notes tab with a full-window editor: headings, bold/italic, lists and checklists, links, quotes, code, tables and pasted images. Notes are searched with your history, can be pinned, and copy with their formatting.
@@ -69,6 +71,8 @@ To start CopyThat when you sign in, turn on **Settings → General → Start wit
 | `Ctrl+P` | Pin or unpin |
 | `Delete` | Delete the entry |
 | `Ctrl+Tab` / `Ctrl+1` `2` `3` | Switch between History, Pinned and Notes |
+| `Alt+1` … `Alt+9` | Paste row 1 to 9 (hold `Alt` to see the numbers; `Option` on macOS) |
+| `Ctrl+click` / `Shift+click` / `Shift+↑↓` | Pick several rows; `Enter` pastes them as one block |
 | `Ctrl+N` | Turn the selected text entry into a note |
 | `Esc` | Close, or go back |
 | `Ctrl+Shift+C` | Save the clipboard (in **Hotkey only** capture mode) |
@@ -81,6 +85,8 @@ In the note editor (`Cmd` instead of `Ctrl` on macOS): `Ctrl+B` `I` `U` bold, it
 
 - **Local only.** History never leaves your computer. The only network request is when you click **Check for updates**.
 - **Password managers are respected.** Content marked as sensitive is never read (Windows clipboard exclusion format, macOS `org.nspasteboard` concealed types).
+- **Sensitive copies clean themselves up.** Codes, card numbers, keys and passwords are deleted after a few minutes (Settings → Capture; pin one to keep it).
+- **Ignore apps.** Copies made in apps you list are never saved (Settings → Capture).
 - **No clipboard data in logs.** Logs contain events and sizes only.
 - **Plain files you control.** History is stored unencrypted in your profile:
 
