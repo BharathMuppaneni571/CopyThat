@@ -819,11 +819,17 @@ impl PopupUi {
         // Motion: the popup itself appears at once (it opens from a hotkey
         // many times a day). After a click, a new view fades in below the
         // header, and a new tab's list fades in and rises 6 px into place
-        // while the tab bar's ink block slides over. After a key, all of
-        // that happens at once.
+        // while the tab bar's ink block springs over. After a key, view
+        // changes happen at once; tab switches still move.
         let start = motion_start(&ctx, self.keyboard_last);
+        // A tab switch within the list keeps its motion even from the keyboard.
+        let tab_start = if self.view_shown.is_some_and(|(v, _)| v == self.view) {
+            motion_start(&ctx, false)
+        } else {
+            start
+        };
         let view_at = since_changed(&mut self.view_shown, self.view, start);
-        let screen_at = since_changed(&mut self.screen_shown, (self.view, self.tab), start);
+        let screen_at = since_changed(&mut self.screen_shown, (self.view, self.tab), tab_start);
         let e_view = theme::ease_since(&ctx, view_at, theme::MOTION_SECS);
         let e_screen = theme::ease_since(&ctx, screen_at, theme::MOTION_SECS);
 
@@ -1858,8 +1864,7 @@ impl PopupUi {
         } else {
             self.tab.index()
         };
-        let slide = !self.keyboard_last;
-        if let Some(i) = theme::segmented_with(ui, "popup-tabs", &refs, active, slide) {
+        if let Some(i) = theme::segmented(ui, "popup-tabs", &refs, active) {
             self.set_tab(Tab::ALL[i]);
         }
     }

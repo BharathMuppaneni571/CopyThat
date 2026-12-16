@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.0.9 — Undoable delete, springy tabs and a calmer new note
 
 Changed
 - Delete is instant and can be undone: the row goes at once and a toast
@@ -10,15 +10,18 @@ Changed
   note?" confirmations. Leaving the popup or quitting finishes the delete.
 - The popup opens at once, with no fade, since it is opened many times a
   day.
-- Changes made from the keyboard (switching tabs, opening a screen or a
-  menu) show at once. The same changes made with the mouse still slide.
+- Changes made from the keyboard (opening a screen or a menu) show at once.
+  The same changes made with the mouse still slide. Switching tabs moves
+  either way.
 - Menus (reminder, label, paste as) open in 0.15 s, growing from 97% out of
   the button that opened them instead of dropping in.
 - Buttons and row icons pull in slightly while pressed.
 - Once one row preview has shown, moving to the next row shows its preview
   at once, with no wait or fade, for half a second.
-- A stronger ease-out curve for things that appear, and a stronger
-  ease-in-out for the tab bar's sliding block.
+- A stronger ease-out curve for things that appear. The tab bar's block
+  springs to the new tab, overshooting a little before it settles.
+- Pressing + for a new note no longer flashes the popup: it stays put until
+  the note window is on screen, then moves under it.
 - A long hint under a switch in Settings now wraps instead of running under
   the switch.
 

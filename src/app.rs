@@ -62,6 +62,8 @@ pub enum AppEvent {
         id: Uuid,
         closed: bool,
     },
+    /// A note editor window is now on screen.
+    EditorShown,
     /// A Snooze button was clicked on a note's reminder notification.
     Snooze {
         id: Uuid,
@@ -450,6 +452,7 @@ impl CopyThatApp {
                         }
                     }
                 }
+                AppEvent::EditorShown => self.drop_below_editor(ctx),
             }
         }
     }
@@ -1074,7 +1077,8 @@ impl CopyThatApp {
             && let Some(p) = self.editors.get_mut(&id)
         {
             if p.running() && p.send("focus") {
-                self.stay_behind_editor(ctx);
+                self.stay_behind_editor();
+                self.drop_below_editor(ctx);
                 return;
             }
             self.editors.remove(&id);
@@ -1092,7 +1096,9 @@ impl CopyThatApp {
                 tracing::info!("opened note editor for {note_id}");
                 self.editors.insert(note_id, proc);
                 self.editor_look = Some(self.current_look());
-                self.stay_behind_editor(ctx);
+                // The popup stays on top until the editor reports it is on
+                // screen; dropping it now would flash it behind other windows.
+                self.stay_behind_editor();
             }
             Err(e) => {
                 tracing::error!("cannot open the note editor: {e}");
@@ -1134,6 +1140,9 @@ impl CopyThatApp {
                         let Ok(line) = line else { break };
                         if line.starts_with("saved ") {
                             let _ = tx.send(AppEvent::Editor { id, closed: false });
+                            ctx.request_repaint();
+                        } else if line == "shown" {
+                            let _ = tx.send(AppEvent::EditorShown);
                             ctx.request_repaint();
                         }
                     }
@@ -1194,9 +1203,16 @@ impl CopyThatApp {
 
     /// The editor window takes focus; the popup stays open under it instead
     /// of closing (same as with the storage image preview).
-    fn stay_behind_editor(&mut self, ctx: &egui::Context) {
+    fn stay_behind_editor(&mut self) {
         if self.visible {
             self.behind_editor = true;
+        }
+    }
+
+    /// An editor window is on screen: take the popup off always-on-top so
+    /// the editor sits above it.
+    fn drop_below_editor(&mut self, ctx: &egui::Context) {
+        if self.behind_editor && self.visible {
             ctx.send_viewport_cmd(ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
         }
     }

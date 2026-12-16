@@ -272,6 +272,7 @@ enum PageMsg {
 /// Run the editor window until it is closed. Returns an error if the window
 /// or the web view could not be created (e.g. no WebView2 runtime).
 pub fn run(args: EditorArgs) -> Result<(), String> {
+    let started = Instant::now();
     let EditorArgs { id, data_dir, look } = args;
     look.apply();
 
@@ -390,6 +391,7 @@ pub fn run(args: EditorArgs) -> Result<(), String> {
         }
     };
     let webview = webview.map_err(|e| format!("cannot start the web view: {e}"))?;
+    let built_ms = started.elapsed().as_millis();
 
     let mut seq: u64 = 0;
     let mut previous_draft: Option<PathBuf> = None;
@@ -412,9 +414,11 @@ pub fn run(args: EditorArgs) -> Result<(), String> {
                     exit = true;
                 } else if !shown {
                     // The page did not report ready: show it anyway.
+                    tracing::warn!("editor: page not ready after 1.5 s; showing anyway");
                     window.set_visible(true);
                     window.set_focus();
                     shown = true;
+                    notify_main("shown");
                 }
             }
             Event::WindowEvent {
@@ -454,9 +458,15 @@ pub fn run(args: EditorArgs) -> Result<(), String> {
                 match serde_json::from_str::<PageMsg>(&body) {
                     Ok(PageMsg::Ready) => {
                         if !shown {
+                            tracing::info!(
+                                "editor: shown {} ms after start (web view built at {} ms)",
+                                started.elapsed().as_millis(),
+                                built_ms
+                            );
                             window.set_visible(true);
                             window.set_focus();
                             shown = true;
+                            notify_main("shown");
                         }
                     }
                     Ok(PageMsg::Save {

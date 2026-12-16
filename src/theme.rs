@@ -736,6 +736,17 @@ pub fn ease_in_out(t: f32) -> f32 {
     cubic_bezier(0.77, 0.0, 0.175, 1.0, t)
 }
 
+/// How long a segmented control's ink block takes to spring to a new segment.
+pub const INK_SECS: f32 = 0.26;
+
+/// Ease-out with a small overshoot (about 6%) that settles back: the tab
+/// bar's springy slide.
+pub fn ease_out_back(t: f32) -> f32 {
+    const S: f32 = 1.2;
+    let u = t.clamp(0.0, 1.0) - 1.0;
+    1.0 + (S + 1.0) * u * u * u + S * u * u
+}
+
 /// CSS `cubic-bezier(x1, y1, x2, y2)` at progress `x` (0 to 1).
 fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
@@ -835,22 +846,10 @@ pub fn grow_layer(
 }
 
 /// Equal-width segmented control: the selected segment is an ink block
-/// with on-ink text that slides to a newly picked segment, the rest sit on
+/// with on-ink text that springs to a newly picked segment, the rest sit on
 /// the card grey. Returns the newly clicked index, if any.
 /// `id_salt` must be unique among segmented controls on the same screen.
 pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -> Option<usize> {
-    segmented_with(ui, id_salt, labels, selected, true)
-}
-
-/// [`segmented`], with `slide` false to move the ink block at once (a
-/// change made from the keyboard).
-pub fn segmented_with(
-    ui: &mut Ui,
-    id_salt: &str,
-    labels: &[&str],
-    selected: usize,
-    slide: bool,
-) -> Option<usize> {
     let c = p();
     let base = egui::Id::unique(("segmented", id_salt));
     let height = 34.0;
@@ -872,7 +871,7 @@ pub fn segmented_with(
         ui.ctx(),
         base.with("ink"),
         selected,
-        slide && !reduce_motion(),
+        !reduce_motion(),
     );
     let radius = CornerRadius::same(nested(control_radius(), 3));
     let mut hover_fill = None;
@@ -897,7 +896,8 @@ pub fn segmented_with(
     if let Some(r) = hover_fill {
         painter.rect_filled(r, radius, c.card_hover);
     }
-    painter.rect_filled(seg_rect(at), radius, c.ink);
+    // Its overshoot squashes against the track's ends instead of leaving it.
+    painter.rect_filled(seg_rect(at).intersect(inner), radius, c.ink);
     for (i, (r, label, font, color, resp)) in texts.into_iter().enumerate() {
         painter.text(r.center(), egui::Align2::CENTER_CENTER, label, font, color);
         if resp.has_focus() {
@@ -910,8 +910,8 @@ pub fn segmented_with(
     clicked
 }
 
-/// Where a segmented control's ink block is, in segments: it moves to
-/// `selected` with [`ease_in_out`] over [`MOTION_SECS`], from wherever it
+/// Where a segmented control's ink block is, in segments: it springs to
+/// `selected` with [`ease_out_back`] over [`INK_SECS`], from wherever it
 /// was, or at once when `slide` is false.
 fn ink_position(ctx: &egui::Context, id: egui::Id, selected: usize, slide: bool) -> f32 {
     let now = ctx.input(|i| i.time);
@@ -923,8 +923,8 @@ fn ink_position(ctx: &egui::Context, id: egui::Id, selected: usize, slide: bool)
         f64::NEG_INFINITY,
     ));
     let current = |now: f64| {
-        let t = ((now - start) as f32 / MOTION_SECS).clamp(0.0, 1.0);
-        from + (to - from) * ease_in_out(t)
+        let t = ((now - start) as f32 / INK_SECS).clamp(0.0, 1.0);
+        from + (to - from) * ease_out_back(t)
     };
     let state = if to == target {
         (from, to, start)
@@ -935,11 +935,11 @@ fn ink_position(ctx: &egui::Context, id: egui::Id, selected: usize, slide: bool)
     };
     ctx.data_mut(|d| d.insert_temp(id, state));
     let (from, to, start) = state;
-    let t = ((now - start) as f32 / MOTION_SECS).clamp(0.0, 1.0);
+    let t = ((now - start) as f32 / INK_SECS).clamp(0.0, 1.0);
     if t < 1.0 {
         ctx.request_repaint();
     }
-    from + (to - from) * ease_in_out(t)
+    from + (to - from) * ease_out_back(t)
 }
 
 /// Number box with up/down chevrons inside, like the design's spinners.
@@ -1592,6 +1592,13 @@ mod tests {
         assert!((ease_out(0.5) - 0.9660).abs() < 0.002);
         assert!((ease_in_out(0.1) - 0.0064).abs() < 0.002);
         assert!((ease_in_out(0.5) - 0.5960).abs() < 0.002);
+        // The tab bar's spring: starts at 0, overshoots a little, ends at 1.
+        assert_eq!(ease_out_back(0.0), 0.0);
+        assert!((ease_out_back(1.0) - 1.0).abs() < 1e-6);
+        let peak = (1..100)
+            .map(|i| ease_out_back(i as f32 / 100.0))
+            .fold(0.0, f32::max);
+        assert!(peak > 1.02 && peak < 1.08, "{peak}");
         // Out of range clamps.
         assert_eq!(ease_out(-1.0), 0.0);
         assert_eq!(ease_out(2.0), 1.0);
