@@ -345,5 +345,12 @@
   "Clear Sensitive Copies": "機密のコピーを消去",
   "Codes, card numbers, keys and passwords are kept like any other copy.": "コード、カード番号、キー、パスワードもほかのコピーと同じように残ります。",
   "Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.": "ワンタイムコード、カード番号、キー、パスワードのように見えるコピーは、この時間が過ぎると削除されます。残したいものはピン留めしてください。",
-  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 その行を貼り付け · Shift+クリック 複数選択"
+  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 その行を貼り付け · Shift+クリック 複数選択",
+  "Note": "メモ",
+  "Text": "テキスト",
+  "{0} characters": "{0} 文字",
+  "{0} lines": "{0} 行",
+  "1 line": "1 行",
+  "Quick Look": "クイックルック",
+  "Ctrl+Y Quick Look": "Ctrl+Y クイックルック"
 }

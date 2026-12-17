@@ -34,6 +34,7 @@ All versions and release notes are on the [Releases page](https://github.com/Bha
 - **Search inside screenshots.** Built-in OCR reads the text in copied images, fully offline.
 - **Typo-tolerant search.** Fuzzy matching finds "recieve" when you saved "receive".
 - **Search filters.** `link:`, `image:`, `code:`, `today:` and `yesterday:` narrow a search; chips under the tabs add them with a click.
+- **Previews that fit the copy.** Hover a long row to see all of it: links show their site, code shows with line numbers, notes show their labels and reminder. `Ctrl+Y` opens it large.
 - **Quick paste and merge.** `Alt+1`–`9` pastes one of the first nine rows; pick several rows to paste them as one block.
 - **Auto-paste.** Pick an entry and it is pasted straight into the app you came from.
 - **Pinned snippets.** Pin what you reuse; pinned entries are never cleaned up. Add your own snippets by hand.
@@ -73,6 +74,7 @@ To start CopyThat when you sign in, turn on **Settings → General → Start wit
 | `Ctrl+Tab` / `Ctrl+1` `2` `3` | Switch between History, Pinned and Notes |
 | `Alt+1` … `Alt+9` | Paste row 1 to 9 (hold `Alt` to see the numbers; `Option` on macOS) |
 | `Ctrl+click` / `Shift+click` / `Shift+↑↓` | Pick several rows; `Enter` pastes them as one block |
+| `Ctrl+Y` | Quick Look: the selected copy or note in a large card (`Esc` closes) |
 | `Ctrl+N` | Turn the selected text entry into a note |
 | `Esc` | Close, or go back |
 | `Ctrl+Shift+C` | Save the clipboard (in **Hotkey only** capture mode) |

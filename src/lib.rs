@@ -19,6 +19,7 @@ pub mod ocr;
 pub mod paste;
 pub mod paste_as;
 pub mod popup_ui;
+pub mod preview_card;
 pub mod settings;
 pub mod smart;
 pub mod store;

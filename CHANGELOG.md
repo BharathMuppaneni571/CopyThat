@@ -25,6 +25,14 @@ Added
   say which app is in front).
 - Each copy remembers the app it came from, shown on the row ("from
   Safari").
+- A new hover preview. It shows only when the row cuts the text off, and it
+  fits the kind of copy: a link shows its site in bold over the full
+  address, code shows in a code font with line numbers, and a note shows
+  its colour, labels, reminder and whole text. A header says where it came
+  from and when, and a footer counts characters and lines.
+- Quick Look. Press Ctrl+Y (⌘Y on macOS) to see the selected copy or note
+  in a large card over the list. ↑↓ move through the list under it; Esc,
+  Ctrl+Y or a click outside closes it.
 
 Changed
 - Navigation feels smoother. Tabs, screens and the Settings menu now move
@@ -43,6 +51,12 @@ Changed
   cards).
 - Text uses seven sizes instead of about twenty, so headings, body text and
   captions read more clearly.
+- More Apple-like details: the search field is a soft grey field with a
+  green focus ring, the footer shows its keys as plain text, a row's
+  buttons sit on a small raised pill, the list's scroll bar is thin and
+  shows only while scrolling, larger text is set a little tighter, and in
+  dark mode the window has a faint light edge. Floating cards (menus and
+  previews) use a soft two-layer shadow.
 
 ## v0.0.9 — Undoable delete, springy tabs and a calmer new note
 

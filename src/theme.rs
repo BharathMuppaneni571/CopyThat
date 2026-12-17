@@ -444,6 +444,25 @@ pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
 }
 
+/// Letter spacing for a text size, in the spirit of San Francisco's
+/// tracking table: body text and up sit a little tighter, small text keeps
+/// its natural spacing so it stays easy to read.
+pub fn tracking(size: f32) -> f32 {
+    if size >= size::BODY {
+        -0.012 * size
+    } else {
+        0.0
+    }
+}
+
+/// A text format with the size's [`tracking`].
+pub fn text_format(font: FontId, color: Color32) -> egui::TextFormat {
+    egui::TextFormat {
+        extra_letter_spacing: tracking(font.size),
+        ..egui::TextFormat::simple(font, color)
+    }
+}
+
 /// The type scale: a few fixed sizes, used everywhere, in the spirit of
 /// Apple's text styles. Pick by role, not by eye.
 pub mod size {
@@ -504,12 +523,7 @@ pub fn apply_visuals(ctx: &egui::Context) {
     v.menu_corner_radius = CornerRadius::same(panel_radius());
     v.window_stroke = Stroke::new(1.0, c.border);
     v.window_shadow = shadow(&c);
-    v.popup_shadow = Shadow {
-        offset: [0, 4],
-        blur: 16,
-        spread: 0,
-        color: c.shadow,
-    };
+    v.popup_shadow = shadow_ambient(&c);
     let r = CornerRadius::same(panel_radius());
     for w in [
         &mut v.widgets.noninteractive,
@@ -542,6 +556,20 @@ pub fn apply_visuals(ctx: &egui::Context) {
         s.spacing.item_spacing = vec2(8.0, 6.0);
         s.spacing.button_padding = vec2(14.0, 6.0);
         s.spacing.interact_size.y = 30.0;
+        // Overlay scroll bars, like macOS: a thin handle that widens when
+        // the pointer is on it. The list also hides it while not scrolling
+        // (see `popup_ui`).
+        s.spacing.scroll = egui::style::ScrollStyle {
+            bar_width: 7.0,
+            floating_width: 3.0,
+            handle_min_length: 24.0,
+            bar_inner_margin: 3.0,
+            active_background_opacity: 0.0,
+            interact_background_opacity: 0.0,
+            active_handle_opacity: 0.45,
+            interact_handle_opacity: 0.75,
+            ..egui::style::ScrollStyle::floating()
+        };
         s.text_styles
             .insert(egui::TextStyle::Body, regular(size::BODY));
         s.text_styles
@@ -564,6 +592,47 @@ pub fn shadow(c: &Palette) -> Shadow {
     }
 }
 
+/// The wide, soft layer of a floating card's shadow (menus, previews).
+pub fn shadow_ambient(c: &Palette) -> Shadow {
+    Shadow {
+        offset: [0, 10],
+        blur: 28,
+        spread: 0,
+        color: c.shadow.gamma_multiply(0.7),
+    }
+}
+
+/// The tight contact layer under [`shadow_ambient`], so a card looks set
+/// down on the surface rather than hovering in a haze.
+pub fn shadow_key(c: &Palette) -> Shadow {
+    Shadow {
+        offset: [0, 1],
+        blur: 4,
+        spread: 0,
+        color: c.shadow.gamma_multiply(0.5),
+    }
+}
+
+/// Fill of a floating card: the window colour in light mode, one step
+/// lighter in dark mode, as macOS lifts popovers above the window.
+pub fn raised_fill(c: &Palette) -> Color32 {
+    if c.dark { c.card_hover } else { c.surface }
+}
+
+/// `rect` filled with `color` fading in from transparent at its left edge:
+/// text under it trails off instead of being cut.
+pub fn fade_in_from_left(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let mut mesh = egui::Mesh::default();
+    let clear = color.gamma_multiply(0.0);
+    mesh.colored_vertex(rect.left_top(), clear);
+    mesh.colored_vertex(rect.right_top(), color);
+    mesh.colored_vertex(rect.right_bottom(), color);
+    mesh.colored_vertex(rect.left_bottom(), clear);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 /// `[r, g, b]` of a colour, for the Windows 11 window border.
 pub fn rgb(c: Color32) -> [u8; 3] {
     [c.r(), c.g(), c.b()]
@@ -583,6 +652,7 @@ pub fn section_title(ui: &mut Ui, text: &str) {
     ui.label(
         egui::RichText::new(text)
             .font(semibold(size::BODY))
+            .extra_letter_spacing(tracking(size::BODY))
             .color(p().text),
     );
 }
@@ -1526,6 +1596,44 @@ pub fn icon_copy(ui: &Ui, r: Rect, color: Color32) {
     let back = front.translate(vec2(-w * 0.22, -w * 0.22));
     p.line_segment([back.left_bottom(), back.left_top()], s);
     p.line_segment([back.left_top(), back.right_top()], s);
+}
+
+/// A globe: what a link points to.
+pub fn icon_link(ui: &Ui, r: Rect, color: Color32) {
+    let s = Stroke::new(ICON_STROKE, color);
+    let k = r.width().min(r.height()) / 16.0;
+    let c = r.center();
+    let p = ui.painter();
+    p.circle_stroke(c, 7.0 * k, s);
+    p.line_segment([c - vec2(7.0 * k, 0.0), c + vec2(7.0 * k, 0.0)], s);
+    // The meridian as two arcs.
+    for side in [-1.0, 1.0] {
+        let pts: Vec<egui::Pos2> = (0..=12)
+            .map(|i| {
+                let a = std::f32::consts::PI * (i as f32 / 12.0 - 0.5);
+                c + vec2(side * 3.2 * k * a.cos(), 7.0 * k * a.sin())
+            })
+            .collect();
+        p.add(egui::Shape::line(pts, s));
+    }
+}
+
+/// "</>": a piece of code.
+pub fn icon_code(ui: &Ui, r: Rect, color: Color32) {
+    let s = Stroke::new(ICON_STROKE, color);
+    let k = r.width().min(r.height()) / 16.0;
+    let c = r.center();
+    let at = |x: f32, y: f32| c + vec2(x, y) * k;
+    let p = ui.painter();
+    p.add(egui::Shape::line(
+        vec![at(-3.5, -4.5), at(-7.5, 0.0), at(-3.5, 4.5)],
+        s,
+    ));
+    p.add(egui::Shape::line(
+        vec![at(3.5, -4.5), at(7.5, 0.0), at(3.5, 4.5)],
+        s,
+    ));
+    p.line_segment([at(1.5, -6.5), at(-1.5, 6.5)], s);
 }
 
 pub fn icon_warning(ui: &Ui, r: Rect) {

@@ -345,5 +345,12 @@
   "Clear Sensitive Copies": "清除敏感复制",
   "Codes, card numbers, keys and passwords are kept like any other copy.": "验证码、卡号、密钥和密码会像其他复制内容一样保留。",
   "Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.": "看起来像一次性验证码、卡号、密钥或密码的复制内容会在这段时间后删除。固定一条即可保留。",
-  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 粘贴该行 · Shift+点击 选择多项"
+  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 粘贴该行 · Shift+点击 选择多项",
+  "Note": "笔记",
+  "Text": "文本",
+  "{0} characters": "{0} 个字符",
+  "{0} lines": "{0} 行",
+  "1 line": "1 行",
+  "Quick Look": "快速查看",
+  "Ctrl+Y Quick Look": "Ctrl+Y 快速查看"
 }

@@ -1748,10 +1748,11 @@ impl eframe::App for CopyThatApp {
         // Windows 11's own corner and border are off, see
         // `win32::style_popup_window`.
         let pal = crate::theme::p();
-        let actions = egui::Frame::new()
+        let radius = crate::theme::window_radius();
+        let shown = egui::Frame::new()
             .fill(pal.surface)
             .stroke(egui::Stroke::new(1.0, pal.border_strong))
-            .corner_radius(egui::CornerRadius::same(crate::theme::window_radius()))
+            .corner_radius(egui::CornerRadius::same(radius))
             .inner_margin(egui::Margin::symmetric(12, 10))
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
@@ -1765,8 +1766,19 @@ impl eframe::App for CopyThatApp {
                     auto_paste: self.store.settings.auto_paste,
                 };
                 self.ui.show(ui, &data)
-            })
-            .inner;
+            });
+        // In dark mode a faint light edge just inside the border, as macOS
+        // draws on dark windows, so the window's shape reads against a
+        // dark desktop.
+        if pal.dark {
+            ui.painter().rect_stroke(
+                shown.response.rect.shrink(1.0),
+                egui::CornerRadius::same(radius.saturating_sub(1)),
+                egui::Stroke::new(1.0, egui::Color32::from_white_alpha(14)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let actions = shown.inner;
         for a in actions {
             self.apply_ui_action(&ctx, a);
             if !self.visible {
