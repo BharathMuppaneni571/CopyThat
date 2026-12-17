@@ -6,7 +6,7 @@ Guidelines for each widget. All are drawn in Rust/egui; the source file is named
 
 The popup's search field: a pill with a magnifier icon and a frameless text input, focused when the popup opens.
 
-Source: `src/popup_ui.rs` (`search_box`). 36px tall, `radius-control` corners, `surface` fill; outline 1px `border-active` at rest, 2px `accent` when focused; icon and placeholder `text-muted`; input 15px.
+Source: `src/popup_ui.rs` (`search_box`). 36px tall, `radius-control` corners. At rest a `card-hover` fill with no outline, like a macOS search field. When focused the fill turns `surface` with a 1px `accent` edge (85%) inside a 3px `accent` halo (28%), corners `radius-control` + 3. Icon and placeholder `text-muted`; input 15px.
 
 - Placeholder: "Search clipboard history". Filtering is a case-insensitive substring match.
 - Arrow keys, Enter and Delete act on the list, not the field; Backspace edits the text.
@@ -19,7 +19,8 @@ Source: `src/popup_ui.rs` (`list`, `sub_label`). Padding `space-row-x` × `space
 
 - The preview is the first 120 characters, two lines, cut with "…"; images show a thumbnail up to 160×64 with a `radius-thumb` outline.
 - Sub-label: "Pinned · manual · 2 min ago" or "1920×1080 · 1.2 MB · just now".
-- Hover shows the full text (about 1000 characters).
+- Hover shows a PreviewCard, only when the row cuts the text off (see below).
+- On hover or selection the row buttons sit on a pill: `card-hover` mixed 7% toward `text` in dark mode (`surface` in light), 1px `border`, the tight key shadow, with a 24px fade on its left so the text under it fades out instead of being cut.
 
 ## Button
 
@@ -128,3 +129,21 @@ Source: `src/popup_ui.rs` (`merge_bar`, `paint_check_circle`). While rows are pi
 ## SensitiveAndIgnoredApps
 
 Source: `src/settings.rs` (Capture page: `clear_sensitive_control`, `SettingsPanel::ignored_apps`). After Auto-Paste and a hairline: "Clear Sensitive Copies" as a five-part segmented control (Off, 1 min, 5 min, 15 min, 1 hour) with a muted line under it. After another hairline: "Ignore Apps", a muted line, the listed apps as removable chips ("Slack ×"), a text field with an "Add" primary button, and "Recently copied from:" with "+ app" chips. On Linux a muted line says it works on X11 only. History rows add "deletes in n min" and "from app" to their sub line.
+
+## PreviewCard
+
+Source: `src/preview_card.rs`, placed by `popup_ui.rs` (`hover_preview`, `quick_look`, `card_frame`). A floating card on `raised_fill` (`card-hover` dark, `surface` light) with a 1px edge (white 7% in dark, `border` in light), `radius-panel` corners and two shadows: a wide soft one (0 10 28) and a tight one (0 1 4).
+
+- Header, 12.5px `text-muted`: a kind icon (globe, `</>`, note, copy) and the source app or the kind name; the time on the right. A 1px rule under it.
+- Body by kind. Link: host in semibold body over the address path in secondary. Code: 12px monospace with muted line numbers on a well (`surface` dark, `card` light, 6px corners); lines are not wrapped and scroll sideways. Note: colour dot, semibold title, a reminder chip (bell and time in `accent-text` on `accent-soft`), `#labels` in caption, then the text. Text: 14px, wrapped.
+- Footer, 11px `text-muted`: "317 characters · 1 line"; the shortcut on the right ("Ctrl+Y Quick Look", or "Esc Close" in Quick Look).
+- Hover: shown after the tooltip delay, only when the row is cut off. Hangs from the row's bottom edge (top edge near the end of the list) and grows from 97% at that edge over 0.15 s with an ease-out fade. The next row's card within 0.5 s shows at once. No growth with reduced motion. About 7 lines tall, 380px wide at most.
+- Quick Look (Ctrl+Y, ⌘Y): the selected row's card centered over the list, nearly its full width, on a black scrim (45% dark, 18% light). It follows the selection; Esc, Ctrl+Y or a click on the scrim closes it.
+
+## ScrollBar
+
+Source: `src/theme.rs` (global `ScrollStyle`) and `popup_ui.rs` (`scroll_bar_opacity`). A floating 3px handle (7px under the pointer) with no track, 45% opacity, 75% when used. In the list it shows only while scrolling: full for 0.8 s after the last wheel move or keyboard jump, then fades out over 0.3 s.
+
+## Footer
+
+Source: `src/popup_ui.rs` (`footer`). Two or three keys as plain text, not key caps: the key in 11px semibold `text-muted` mixed 35% toward `text`, its label in `text-muted`, 4px apart, 18px between pairs. The full list is the tooltip.

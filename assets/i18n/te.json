@@ -345,5 +345,12 @@
   "Clear Sensitive Copies": "సున్నితమైన కాపీలను తొలగించు",
   "Codes, card numbers, keys and passwords are kept like any other copy.": "కోడ్‌లు, కార్డ్ నంబర్లు, కీలు, పాస్‌వర్డ్‌లు ఇతర కాపీల లాగానే ఉంచబడతాయి.",
   "Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.": "ఒకసారి వాడే కోడ్, కార్డ్ నంబర్, కీ లేదా పాస్‌వర్డ్ లాగా కనిపించే కాపీలు ఈ సమయం తర్వాత తొలగించబడతాయి. ఉంచాలంటే దాన్ని పిన్ చేయండి.",
-  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 ఆ వరుసను అతికించు · Shift+క్లిక్ పలు ఎంచుకో"
+  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 ఆ వరుసను అతికించు · Shift+క్లిక్ పలు ఎంచుకో",
+  "Note": "నోట్",
+  "Text": "టెక్స్ట్",
+  "{0} characters": "{0} అక్షరాలు",
+  "{0} lines": "{0} పంక్తులు",
+  "1 line": "1 పంక్తి",
+  "Quick Look": "త్వరిత వీక్షణ",
+  "Ctrl+Y Quick Look": "Ctrl+Y త్వరిత వీక్షణ"
 }

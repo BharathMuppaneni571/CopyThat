@@ -345,5 +345,12 @@
   "Clear Sensitive Copies": "সংবেদনশীল কপি মুছুন",
   "Codes, card numbers, keys and passwords are kept like any other copy.": "কোড, কার্ড নম্বর, কী ও পাসওয়ার্ড অন্য কপির মতোই রাখা হয়।",
   "Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.": "যে কপি এককালীন কোড, কার্ড নম্বর, কী বা পাসওয়ার্ডের মতো দেখায়, তা এই সময়ের পরে মুছে যায়। রাখতে চাইলে পিন করুন।",
-  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 সেই সারি পেস্ট · Shift+ক্লিক কয়েকটি বাছুন"
+  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 সেই সারি পেস্ট · Shift+ক্লিক কয়েকটি বাছুন",
+  "Note": "নোট",
+  "Text": "টেক্সট",
+  "{0} characters": "{0}টি অক্ষর",
+  "{0} lines": "{0}টি লাইন",
+  "1 line": "1টি লাইন",
+  "Quick Look": "এক ঝলক",
+  "Ctrl+Y Quick Look": "Ctrl+Y এক ঝলক"
 }

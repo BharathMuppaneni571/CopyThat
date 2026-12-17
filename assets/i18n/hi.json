@@ -345,5 +345,12 @@
   "Clear Sensitive Copies": "संवेदनशील कॉपी हटाएँ",
   "Codes, card numbers, keys and passwords are kept like any other copy.": "कोड, कार्ड नंबर, कुंजी और पासवर्ड बाकी कॉपी की तरह रखे जाते हैं।",
   "Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.": "जो कॉपी एक बार के कोड, कार्ड नंबर, कुंजी या पासवर्ड जैसी दिखती है, वह इस समय के बाद हट जाती है। रखने के लिए उसे पिन करें।",
-  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 वह पंक्ति पेस्ट करें · Shift+क्लिक कई चुनें"
+  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 वह पंक्ति पेस्ट करें · Shift+क्लिक कई चुनें",
+  "Note": "नोट",
+  "Text": "टेक्स्ट",
+  "{0} characters": "{0} अक्षर",
+  "{0} lines": "{0} पंक्तियाँ",
+  "1 line": "1 पंक्ति",
+  "Quick Look": "झलक",
+  "Ctrl+Y Quick Look": "Ctrl+Y झलक"
 }

@@ -345,5 +345,12 @@
   "Clear Sensitive Copies": "உணர்திறன் நகல்களை அழி",
   "Codes, card numbers, keys and passwords are kept like any other copy.": "குறியீடுகள், அட்டை எண்கள், விசைகள், கடவுச்சொற்கள் மற்ற நகல்களைப் போலவே வைக்கப்படும்.",
   "Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.": "ஒருமுறைக் குறியீடு, அட்டை எண், விசை அல்லது கடவுச்சொல் போலத் தோன்றும் நகல்கள் இந்த நேரத்திற்குப் பின் நீக்கப்படும். வைத்திருக்க அதைப் பின் செய்யவும்.",
-  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 அந்த வரியை ஒட்டு · Shift+கிளிக் பலவற்றைத் தேர்ந்தெடு"
+  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 அந்த வரியை ஒட்டு · Shift+கிளிக் பலவற்றைத் தேர்ந்தெடு",
+  "Note": "குறிப்பு",
+  "Text": "உரை",
+  "{0} characters": "{0} எழுத்துகள்",
+  "{0} lines": "{0} வரிகள்",
+  "1 line": "1 வரி",
+  "Quick Look": "விரைவுப் பார்வை",
+  "Ctrl+Y Quick Look": "Ctrl+Y விரைவுப் பார்வை"
 }

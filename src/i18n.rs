@@ -569,6 +569,13 @@ pub const KEYS: &[&str] = &[
     "Codes, card numbers, keys and passwords are kept like any other copy.",
     "Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.",
     "Alt+1-9 paste that row · Shift+click pick several",
+    "Note",
+    "Text",
+    "{0} characters",
+    "{0} lines",
+    "1 line",
+    "Quick Look",
+    "Ctrl+Y Quick Look",
 ];
 
 #[cfg(test)]

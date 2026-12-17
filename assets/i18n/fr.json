@@ -345,5 +345,12 @@
   "Clear Sensitive Copies": "Effacer les copies sensibles",
   "Codes, card numbers, keys and passwords are kept like any other copy.": "Les codes, numéros de carte, clés et mots de passe sont conservés comme toute autre copie.",
   "Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.": "Les copies qui ressemblent à un code à usage unique, un numéro de carte, une clé ou un mot de passe sont supprimées après ce délai. Épinglez-en une pour la garder.",
-  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 coller cette ligne · Maj+clic en choisir plusieurs"
+  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 coller cette ligne · Maj+clic en choisir plusieurs",
+  "Note": "Note",
+  "Text": "Texte",
+  "{0} characters": "{0} caractères",
+  "{0} lines": "{0} lignes",
+  "1 line": "1 ligne",
+  "Quick Look": "Coup d’œil",
+  "Ctrl+Y Quick Look": "Ctrl+Y coup d’œil"
 }

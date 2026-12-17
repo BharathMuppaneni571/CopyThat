@@ -345,5 +345,12 @@
   "Clear Sensitive Copies": "ಸೂಕ್ಷ್ಮ ನಕಲುಗಳನ್ನು ತೆರವುಗೊಳಿಸಿ",
   "Codes, card numbers, keys and passwords are kept like any other copy.": "ಕೋಡ್‌ಗಳು, ಕಾರ್ಡ್ ಸಂಖ್ಯೆಗಳು, ಕೀಗಳು ಮತ್ತು ಪಾಸ್‌ವರ್ಡ್‌ಗಳನ್ನು ಇತರ ನಕಲುಗಳಂತೆಯೇ ಇಡಲಾಗುತ್ತದೆ.",
   "Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.": "ಒಂದು ಬಾರಿಯ ಕೋಡ್, ಕಾರ್ಡ್ ಸಂಖ್ಯೆ, ಕೀ ಅಥವಾ ಪಾಸ್‌ವರ್ಡ್‌ನಂತೆ ಕಾಣುವ ನಕಲುಗಳನ್ನು ಈ ಸಮಯದ ನಂತರ ಅಳಿಸಲಾಗುತ್ತದೆ. ಇಡಲು ಅದನ್ನು ಪಿನ್ ಮಾಡಿ.",
-  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 ಆ ಸಾಲನ್ನು ಅಂಟಿಸಿ · Shift+ಕ್ಲಿಕ್ ಹಲವನ್ನು ಆಯ್ಕೆಮಾಡಿ"
+  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 ಆ ಸಾಲನ್ನು ಅಂಟಿಸಿ · Shift+ಕ್ಲಿಕ್ ಹಲವನ್ನು ಆಯ್ಕೆಮಾಡಿ",
+  "Note": "ಟಿಪ್ಪಣಿ",
+  "Text": "ಪಠ್ಯ",
+  "{0} characters": "{0} ಅಕ್ಷರಗಳು",
+  "{0} lines": "{0} ಸಾಲುಗಳು",
+  "1 line": "1 ಸಾಲು",
+  "Quick Look": "ತ್ವರಿತ ನೋಟ",
+  "Ctrl+Y Quick Look": "Ctrl+Y ತ್ವರಿತ ನೋಟ"
 }

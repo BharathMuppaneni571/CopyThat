@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use eframe::egui::{
-    self, CornerRadius, Galley, Key, Modifiers, RichText, Sense, Stroke, StrokeKind, pos2, vec2,
+    self, Color32, CornerRadius, Galley, Key, Modifiers, RichText, Sense, Stroke, StrokeKind,
+    emath::TSTransform, pos2, vec2,
 };
 use uuid::Uuid;
 
@@ -19,15 +20,17 @@ use crate::i18n::{t, tf};
 use crate::images;
 use crate::notes::{self, Note, NoteColor, NoteStore, RepeatEvery};
 use crate::paste_as::PasteAs;
+use crate::preview_card;
 use crate::settings::{CaptureMode, PanelData, SettingsAction, SettingsPanel};
 use crate::store::{self, Entry, EntryKind, Store};
 use crate::theme;
 
 const PREVIEW_CHARS: usize = 120;
-const TOOLTIP_CHARS: usize = 1000;
-/// Hover preview size: about four lines, narrower than the list.
-const TOOLTIP_LINES: f32 = 4.0;
-const TOOLTIP_W: f32 = 360.0;
+/// Hover preview card: about seven lines of text, narrower than the list.
+const PREVIEW_LINES: f32 = 7.0;
+const PREVIEW_W: f32 = 380.0;
+/// Room the card's header, footer, rules and margins take besides its body.
+const CARD_CHROME_H: f32 = 92.0;
 const STATUS_TTL: Duration = Duration::from_secs(5);
 /// How long a delete can be undone. The clock stops while the pointer is
 /// over the Undo toast.
@@ -486,6 +489,8 @@ struct HoverPreview {
     /// Another preview was showing a moment ago: this one skips the wait
     /// and the fade, so moving down the list reads each row at once.
     instant: bool,
+    /// When the card first appeared (after the wait), for its scale-in.
+    shown: Option<Instant>,
 }
 
 /// The color and labels menu of a note, under its tag button. Changes
@@ -565,6 +570,12 @@ pub struct PopupUi {
     preview_rect: Option<egui::Rect>,
     /// When a preview was last on screen (see [`PREVIEW_WARM`]).
     preview_seen: Option<Instant>,
+    /// Quick Look (Ctrl+Y, ⌘Y on macOS): the selected copy or note in a
+    /// large card over the list. It follows the selection.
+    quick_look: bool,
+    /// When the list last scrolled: its scroll bar shows only for a moment
+    /// after that, like macOS overlay scroll bars.
+    scrolled_at: Option<Instant>,
     // Thumbnail textures by image file name (None = failed to load).
     thumbs: HashMap<String, Option<egui::TextureHandle>>,
     // CopyThat logo for the header, with the mode it was loaded for.
@@ -613,6 +624,8 @@ impl PopupUi {
             preview: None,
             preview_rect: None,
             preview_seen: None,
+            quick_look: false,
+            scrolled_at: None,
             thumbs: HashMap::new(),
             logo: None,
             view_shown: None,
@@ -1597,6 +1610,20 @@ impl PopupUi {
             }
             View::List => {}
         }
+        if esc && self.quick_look {
+            self.quick_look = false;
+            // Esc also takes focus from the search field; give it back.
+            self.focus_search = true;
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Y)) {
+            self.quick_look = !self.quick_look && self.selected_card_id(data).is_some();
+            if self.quick_look {
+                self.preview = None;
+                self.preview_rect = None;
+            }
+            return;
+        }
         if esc && !self.marked.is_empty() {
             self.marked.clear();
             return;
@@ -1788,6 +1815,7 @@ impl PopupUi {
     fn close_preview(&mut self) {
         self.preview = None;
         self.preview_rect = None;
+        self.quick_look = false;
     }
 
     fn save_editor(&mut self, out: &mut Vec<UiAction>) {
@@ -1919,15 +1947,24 @@ impl PopupUi {
         let focused = ui.ctx().memory(|m| m.has_focus(id));
         let enabled = self.view == View::List;
         let c = theme::p();
-        let stroke = if focused {
-            Stroke::new(2.0, c.accent)
-        } else {
-            Stroke::new(1.0, c.border_active)
-        };
+        // A filled field with no outline at rest, like macOS and iOS search
+        // fields. Typing in it adds a soft accent halo around the field and
+        // a thin accent edge, instead of a heavy ring.
         let corner = CornerRadius::same(theme::control_radius());
-        ui.painter().rect_filled(rect, corner, c.surface);
-        ui.painter()
-            .rect_stroke(rect, corner, stroke, StrokeKind::Inside);
+        let painter = ui.painter();
+        if focused {
+            let halo = CornerRadius::same(theme::control_radius().saturating_add(3));
+            painter.rect_filled(rect.expand(3.0), halo, c.accent.gamma_multiply(0.28));
+            painter.rect_filled(rect, corner, c.surface);
+            painter.rect_stroke(
+                rect,
+                corner,
+                Stroke::new(1.0, c.accent.gamma_multiply(0.85)),
+                StrokeKind::Inside,
+            );
+        } else {
+            painter.rect_filled(rect, corner, search_fill(&c));
+        }
         let icon = egui::Rect::from_center_size(
             pos2(rect.left() + 22.0, rect.center().y),
             vec2(16.0, 16.0),
@@ -2202,9 +2239,10 @@ impl PopupUi {
         };
         let all = if self.view == View::List {
             format!(
-                "{} · {} · {}",
+                "{} · {} · {} · {}",
                 t(all),
                 t("Shift+Enter paste as"),
+                t("Ctrl+Y Quick Look"),
                 t("Alt+1-9 paste that row · Shift+click pick several")
             )
         } else {
@@ -2230,13 +2268,16 @@ impl PopupUi {
         if drag.drag_started() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
+        // Shortcuts as plain text, the key a shade stronger than its label,
+        // like the shortcuts in a macOS menu: no boxed key caps.
         let pal = theme::p();
         let painter = ui.painter();
+        let key_color = pal.text_muted.lerp_to_gamma(pal.text, 0.35);
         let parts: Vec<(Arc<Galley>, Arc<Galley>)> = keys
             .into_iter()
             .map(|(key, label)| {
                 (
-                    painter.layout_no_wrap(key, theme::semibold(theme::size::CAPTION), pal.text),
+                    painter.layout_no_wrap(key, theme::semibold(theme::size::CAPTION), key_color),
                     painter.layout_no_wrap(
                         t(label).to_string(),
                         theme::regular(theme::size::CAPTION),
@@ -2245,31 +2286,19 @@ impl PopupUi {
                 )
             })
             .collect();
-        const CAP_PAD: f32 = 5.0;
-        const CAP_H: f32 = 16.0;
-        const LABEL_GAP: f32 = 5.0;
-        const ITEM_GAP: f32 = 16.0;
+        const LABEL_GAP: f32 = 4.0;
+        const ITEM_GAP: f32 = 18.0;
         let total: f32 = parts
             .iter()
-            .map(|(k, l)| k.size().x + 2.0 * CAP_PAD + LABEL_GAP + l.size().x)
+            .map(|(k, l)| k.size().x + LABEL_GAP + l.size().x)
             .sum::<f32>()
             + ITEM_GAP * parts.len().saturating_sub(1) as f32;
         let mut x = rect.center().x - total / 2.0;
         let cy = rect.center().y;
         for (key, label) in parts {
-            let cap = egui::Rect::from_min_size(
-                pos2(x, cy - CAP_H / 2.0),
-                egui::vec2(key.size().x + 2.0 * CAP_PAD, CAP_H),
-            );
-            painter.rect(
-                cap,
-                4.0,
-                pal.card,
-                egui::Stroke::new(1.0, pal.border_strong),
-                egui::StrokeKind::Inside,
-            );
-            painter.galley(cap.center() - key.size() / 2.0, key, pal.text);
-            x = cap.right() + LABEL_GAP;
+            let kw = key.size().x;
+            painter.galley(pos2(x, cy - key.size().y / 2.0), key, key_color);
+            x += kw + LABEL_GAP;
             let w = label.size().x;
             painter.galley(pos2(x, cy - label.size().y / 2.0), label, pal.text_muted);
             x += w + ITEM_GAP;
@@ -2474,6 +2503,23 @@ impl PopupUi {
         let scroll_to = std::mem::take(&mut self.scroll_to_selected);
         let images_dir = store.images_dir().to_path_buf();
 
+        // The scroll bar shows while the list scrolls and fades out a moment
+        // after; on the bar itself it still shows, so it can be dragged.
+        let pointer_in_list = ui
+            .input(|i| i.pointer.hover_pos())
+            .is_some_and(|p| list_rect.contains(p));
+        let wheel = ui.input(|i| i.smooth_scroll_delta.y != 0.0);
+        if (wheel && pointer_in_list) || scroll_to {
+            self.scrolled_at = Some(Instant::now());
+        }
+        let bar = scroll_bar_opacity(self.scrolled_at.map(|t| t.elapsed()));
+        if bar > 0.0 {
+            ui.ctx().request_repaint();
+        }
+        let saved_scroll = ui.style().spacing.scroll;
+        ui.style_mut().spacing.scroll.active_handle_opacity *= bar;
+        ui.style_mut().spacing.scroll.dormant_handle_opacity = 0.0;
+
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .max_height(list_h)
@@ -2640,24 +2686,7 @@ impl PopupUi {
                             let is_text = entry.kind == EntryKind::Text;
                             let btn_count: f32 = if is_text { 3.0 } else { 2.0 };
 
-                            let bg_w = btn_count * (btn_sz + btn_gap) + 10.0;
-                            let bg_rect = egui::Rect::from_min_max(
-                                pos2(rect.right() - PAD_X - bg_w, rect.top() + 1.0),
-                                pos2(rect.right(), rect.bottom() - 1.0),
-                            );
-                            // Covers the text under the buttons, in the
-                            // row's own fill and right-hand corners.
-                            let r = theme::row_radius();
-                            p.rect_filled(
-                                bg_rect.intersect(row_shape(rect)),
-                                CornerRadius {
-                                    nw: 0,
-                                    sw: 0,
-                                    ne: r,
-                                    se: r,
-                                },
-                                bg,
-                            );
+                            paint_button_pill(p, rect, bg, btn_count as usize, btn_sz, btn_gap);
 
                             let pointer = ui.input(|i| i.pointer.hover_pos());
                             let mut bx = rect.right() - PAD_X;
@@ -2720,7 +2749,12 @@ impl PopupUi {
                     }
                     // Remember the hovered text row for the hover preview
                     // (drawn after the list, attached to this row).
-                    if resp.hovered() && entry.kind == EntryKind::Text {
+                    // Only when the row cuts the text off: a short copy
+                    // already shows in full.
+                    let cut = title_g.as_ref().is_some_and(|g| g.elided)
+                        || entry.text.trim().contains('\n')
+                        || entry.text.chars().count() > PREVIEW_CHARS;
+                    if resp.hovered() && entry.kind == EntryKind::Text && cut {
                         hovered_row = Some((entry.id, rect));
                     }
                     // Decide what was clicked: a button or the row itself.
@@ -2752,6 +2786,7 @@ impl PopupUi {
                 }
             });
 
+        ui.style_mut().spacing.scroll = saved_scroll;
         if let Some(id) = clicked {
             out.push(UiAction::Choose(id));
         }
@@ -2759,7 +2794,11 @@ impl PopupUi {
         self.merge_bar(ui, out);
         // No row preview over an open note menu.
         let hovered_row = hovered_row.filter(|_| !self.menu_open());
-        self.hover_preview(ui, data, hovered_row, list_rect);
+        if self.quick_look {
+            self.quick_look(ui, data, list_rect);
+        } else {
+            self.hover_preview(ui, data, hovered_row, list_rect);
+        }
     }
 
     /// Above the Notes list: a link to the archived notes, or, while they
@@ -2853,7 +2892,7 @@ impl PopupUi {
         let selected = row == self.selected;
         let one_line = |ui: &egui::Ui, text: String, font: egui::FontId, color, max_width| {
             let mut job =
-                egui::text::LayoutJob::single_section(text, egui::TextFormat::simple(font, color));
+                egui::text::LayoutJob::single_section(text, theme::text_format(font, color));
             job.wrap = egui::text::TextWrapping {
                 max_width,
                 max_rows: 1,
@@ -2890,6 +2929,15 @@ impl PopupUi {
                 text_w,
             )
         });
+        // The row cuts the note off when a line is shortened or it has more
+        // body lines than the one shown.
+        let body_lines = note
+            .text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && Some(*l) != note.display_title())
+            .count();
+        let cut = title_g.elided || body_g.as_ref().is_some_and(|g| g.elided) || body_lines > 1;
         let mut sub = Vec::new();
         if note.archived {
             sub.push(t("Archived").to_string());
@@ -2975,15 +3023,7 @@ impl PopupUi {
             if (resp.hovered() || selected) && !quick_key_shown {
                 let (size, gap) = (22.0, 4.0);
                 let cy = rect.center().y;
-                let bg_w = 6.0 * (size + gap) + 10.0;
-                p.rect_filled(
-                    egui::Rect::from_min_max(
-                        pos2(rect.right() - PAD_X - bg_w, rect.top() + 1.0),
-                        pos2(rect.right(), rect.bottom() - 1.0),
-                    ),
-                    CornerRadius::ZERO,
-                    bg,
-                );
+                paint_button_pill(p, rect, bg, 6, size, gap);
                 // While a note menu is open its row buttons show no
                 // hover or tooltip, so nothing is drawn over the menu.
                 let pointer = ui
@@ -3086,7 +3126,7 @@ impl PopupUi {
                 }
             }
         }
-        (rect, resp.hovered(), action)
+        (rect, resp.hovered() && cut, action)
     }
 
     /// Compact hover preview of a text entry: at most TOOLTIP_LINES lines,
@@ -3117,6 +3157,7 @@ impl PopupUi {
                         row: rect,
                         since: Instant::now(),
                         instant,
+                        shown: None,
                     })
                 }
             },
@@ -3127,14 +3168,7 @@ impl PopupUi {
             self.preview_rect = None;
             return;
         };
-        // A text entry, or a note (title on the first line).
-        let full_text = data.store.get(p.id).map(|e| e.text.clone()).or_else(|| {
-            data.notes.get(p.id).map(|n| match n.title.trim() {
-                "" => n.text.clone(),
-                title => format!("{title}\n{}", n.text),
-            })
-        });
-        let Some(full_text) = full_text else {
+        let Some(content) = card_content(data, p.id) else {
             self.preview = None;
             self.preview_rect = None;
             return;
@@ -3147,13 +3181,11 @@ impl PopupUi {
             return;
         }
 
-        let font = theme::regular(theme::size::SECONDARY);
-        let line_h = ui.fonts_mut(|f| f.row_height(&font));
-        let margin = 8.0;
-        let max_h = line_h * TOOLTIP_LINES + margin * 2.0;
+        let body_line = ui.fonts_mut(|f| f.row_height(&theme::regular(theme::size::CALLOUT)));
+        let body_max_h = body_line * PREVIEW_LINES;
         // Below the row if it fits inside the list, otherwise above it.
         // Overlap the row by 2 px so there is no gap to cross.
-        let below = p.row.bottom() + max_h <= list_rect.bottom();
+        let below = p.row.bottom() + body_max_h + CARD_CHROME_H <= list_rect.bottom();
         let (pos, pivot) = if below {
             (
                 pos2(p.row.left() + PAD_X, p.row.bottom() - 2.0),
@@ -3165,38 +3197,114 @@ impl PopupUi {
                 egui::Align2::LEFT_BOTTOM,
             )
         };
-        let c = theme::p();
-        let text = store::truncate_chars(&full_text, TOOLTIP_CHARS);
-        let width = TOOLTIP_W.min(p.row.width() - PAD_X * 2.0);
+        let width = PREVIEW_W.min(p.row.width() - PAD_X * 2.0);
+        let (id, instant) = (p.id, p.instant);
+        let hint = (command_key("Y"), t("Quick Look"));
         let area = egui::Area::new(egui::Id::unique("copythat-hover-preview"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
             .pivot(pivot)
             .interactable(true)
-            .fade_in(!p.instant)
+            .fade_in(!instant)
             .show(&ctx, |ui| {
-                egui::Frame::new()
-                    .fill(c.card)
-                    .stroke(Stroke::new(1.0, c.border_strong))
-                    .corner_radius(CornerRadius::same(theme::panel_radius()))
-                    .inner_margin(egui::Margin::same(margin as i8))
-                    .shadow(theme::shadow(&c))
-                    .show(ui, |ui| {
-                        ui.set_width(width);
-                        egui::ScrollArea::vertical()
-                            .id_salt(p.id)
-                            .max_height(line_h * TOOLTIP_LINES)
-                            .auto_shrink([false, true])
-                            .show(ui, |ui| {
-                                ui.add(
-                                    egui::Label::new(RichText::new(text).font(font).color(c.text))
-                                        .wrap(),
-                                );
-                            });
-                    });
+                card_frame(ui, |ui| {
+                    preview_card::show(
+                        ui,
+                        &content,
+                        width,
+                        body_max_h,
+                        (&hint.0, hint.1),
+                        egui::IdSalt::new(("copythat-preview-body", id)),
+                    );
+                });
             });
+
+        // Grow in from 97% at the row edge it hangs from, like a macOS
+        // popover. Skipped when moving between rows and with reduced motion.
+        let shown = self
+            .preview
+            .as_mut()
+            .map_or_else(Instant::now, |p| *p.shown.get_or_insert_with(Instant::now));
+        let t = if instant || theme::reduce_motion() {
+            1.0
+        } else {
+            (shown.elapsed().as_secs_f32() / theme::MOTION_SECS).min(1.0)
+        };
+        if t < 1.0 {
+            ctx.request_repaint();
+        }
+        let scale = 0.97 + 0.03 * theme::ease_out(t);
+        let anchor = pos.to_vec2();
+        ctx.set_transform_layer(
+            area.response.layer_id,
+            TSTransform::from_translation(anchor)
+                * TSTransform::from_scaling(scale)
+                * TSTransform::from_translation(-anchor),
+        );
         self.preview_rect = Some(area.response.rect);
         self.preview_seen = Some(Instant::now());
+    }
+
+    /// The selected row's id, when it can be shown as a card (a text copy
+    /// or a note).
+    fn selected_card_id(&self, data: &PopupData<'_>) -> Option<Uuid> {
+        match self.cache.get(self.selected)? {
+            Row::Entry(i) => {
+                let e = &data.store.entries[*i];
+                (e.kind == EntryKind::Text).then_some(e.id)
+            }
+            Row::Note(i) => Some(data.notes.notes[*i].id),
+        }
+    }
+
+    /// Quick Look: the selected copy or note, large and centered over the
+    /// list on a dimmed backdrop. Arrow keys move through the list under
+    /// it; Esc, Ctrl+Y or a click outside closes it.
+    fn quick_look(&mut self, ui: &mut egui::Ui, data: &PopupData<'_>, list_rect: egui::Rect) {
+        let Some(content) = self
+            .selected_card_id(data)
+            .and_then(|id| card_content(data, id))
+        else {
+            self.quick_look = false;
+            return;
+        };
+        let ctx = ui.ctx().clone();
+        let c = theme::p();
+        let scrim = egui::Area::new(egui::Id::unique("copythat-quick-look-scrim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(list_rect.min)
+            .fade_in(true)
+            .show(&ctx, |ui| {
+                let (r, resp) = ui.allocate_exact_size(list_rect.size(), Sense::click());
+                let dim = if c.dark { 0.45 } else { 0.18 };
+                ui.painter()
+                    .rect_filled(r, CornerRadius::ZERO, Color32::BLACK.gamma_multiply(dim));
+                resp.clicked()
+            });
+        if scrim.inner {
+            self.quick_look = false;
+            return;
+        }
+        let inset = 12.0;
+        let width = (list_rect.width() - inset * 2.0 - 28.0).max(200.0);
+        let body_max_h = (list_rect.height() - inset * 2.0 - CARD_CHROME_H).max(60.0);
+        egui::Area::new(egui::Id::unique("copythat-quick-look"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(list_rect.center())
+            .pivot(egui::Align2::CENTER_CENTER)
+            .fade_in(true)
+            .show(&ctx, |ui| {
+                card_frame(ui, |ui| {
+                    preview_card::show(
+                        ui,
+                        &content,
+                        width,
+                        body_max_h,
+                        ("Esc", t("Close")),
+                        egui::IdSalt::new("copythat-quick-look-body"),
+                    );
+                });
+            });
     }
 
     // ---------------------------------------------------------- textures
@@ -3281,6 +3389,22 @@ fn paint_quick_key(ui: &egui::Ui, row: egui::Rect, n: usize) {
         StrokeKind::Inside,
     );
     p.galley(cap.center() - g.size() / 2.0, g, c.text);
+}
+
+/// How much of the list's scroll bar shows, `since` the list last
+/// scrolled: all of it for a moment, then a short fade. None: hidden.
+fn scroll_bar_opacity(since: Option<Duration>) -> f32 {
+    const HOLD: f32 = 0.8;
+    const FADE: f32 = 0.3;
+    let Some(since) = since else { return 0.0 };
+    let t = since.as_secs_f32();
+    (1.0 - (t - HOLD) / FADE).clamp(0.0, 1.0)
+}
+
+/// The search field at rest: a soft grey well, close to Apple's system
+/// fill in both modes (lighter than the window in dark mode).
+fn search_fill(c: &theme::Palette) -> egui::Color32 {
+    c.card_hover
 }
 
 /// "Alt+" before a key, or "⌥" on macOS.
@@ -3503,11 +3627,43 @@ fn tab_shortcut(ctx: &egui::Context, current: Tab) -> Option<Tab> {
     })
 }
 
+/// What a preview card shows for a text copy or a note.
+fn card_content<'a>(data: &PopupData<'a>, id: Uuid) -> Option<preview_card::Content<'a>> {
+    if let Some(e) = data.store.get(id) {
+        return (e.kind == EntryKind::Text).then(|| preview_card::Content::of_entry(e));
+    }
+    data.notes.get(id).map(preview_card::Content::of_note)
+}
+
+/// A floating card: a soft wide shadow under a tight one, on the raised
+/// fill with a hairline edge.
+fn card_frame(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let c = theme::p();
+    let radius = CornerRadius::same(theme::panel_radius());
+    let edge = if c.dark {
+        Color32::from_white_alpha(18)
+    } else {
+        c.border
+    };
+    egui::Frame::new()
+        .corner_radius(radius)
+        .shadow(theme::shadow_ambient(&c))
+        .show(ui, |ui| {
+            egui::Frame::new()
+                .fill(theme::raised_fill(&c))
+                .stroke(Stroke::new(1.0, edge))
+                .corner_radius(radius)
+                .shadow(theme::shadow_key(&c))
+                .inner_margin(egui::Margin::symmetric(14, 10))
+                .show(ui, add);
+        });
+}
+
 /// Up to two lines of the 120-character preview, "…" when cut.
 fn title_galley(ui: &egui::Ui, entry: &Entry, width: f32) -> Arc<Galley> {
     let mut job = egui::text::LayoutJob::single_section(
         store::preview(&entry.text, PREVIEW_CHARS),
-        egui::TextFormat::simple(theme::regular(theme::size::BODY), theme::p().text),
+        theme::text_format(theme::regular(theme::size::BODY), theme::p().text),
     );
     job.wrap = egui::text::TextWrapping {
         max_width: width,
@@ -3662,6 +3818,62 @@ fn paint_row_bg(p: &egui::Painter, rect: egui::Rect, fill: egui::Color32) {
     }
 }
 
+/// Behind a row's hover buttons: the row's text fades out under them, and
+/// the buttons sit together on a small raised pill, so they read as one
+/// toolbar instead of icons floating over the text.
+fn paint_button_pill(
+    p: &egui::Painter,
+    row: egui::Rect,
+    bg: egui::Color32,
+    count: usize,
+    size: f32,
+    gap: f32,
+) {
+    const FADE_W: f32 = 24.0;
+    let c = theme::p();
+    let span = count as f32 * size + count.saturating_sub(1) as f32 * gap;
+    let cy = row.center().y;
+    let pill = egui::Rect::from_min_max(
+        pos2(row.right() - PAD_X - span - 3.0, cy - size / 2.0 - 3.0),
+        pos2(row.right() - PAD_X + 3.0, cy + size / 2.0 + 3.0),
+    );
+    // Cover the text under the pill in the row's own fill (keeping the
+    // row's right-hand corners), fading in from the left.
+    let shape = row_shape(row);
+    let cover = egui::Rect::from_min_max(pos2(pill.left() - 2.0, shape.top()), shape.max);
+    let r = theme::row_radius();
+    p.rect_filled(
+        cover,
+        CornerRadius {
+            nw: 0,
+            sw: 0,
+            ne: r,
+            se: r,
+        },
+        bg,
+    );
+    let fade = egui::Rect::from_min_max(
+        pos2(cover.left() - FADE_W, shape.top()),
+        pos2(cover.left(), shape.bottom()),
+    );
+    theme::fade_in_from_left(p, fade, bg);
+    let radius = theme::control_radius().min((pill.height() / 2.0) as u8);
+    let corner = CornerRadius::same(radius);
+    p.add(theme::shadow_key(&c).as_shape(pill, corner));
+    let fill = if c.dark {
+        c.card_hover.lerp_to_gamma(c.text, 0.07)
+    } else {
+        c.surface
+    };
+    p.rect(
+        pill,
+        corner,
+        fill,
+        Stroke::new(1.0, c.border.gamma_multiply(if c.dark { 0.6 } else { 1.0 })),
+        StrokeKind::Inside,
+    );
+}
+
 fn paint_row_button(
     ui: &egui::Ui,
     rect: egui::Rect,
@@ -3677,10 +3889,16 @@ fn paint_row_button(
     // Inset 2 px inside the row, so 2 px less rounded than other controls.
     let corner = CornerRadius::same(theme::nested(theme::control_radius(), 2));
     let painter = ui.painter();
+    // A wash of the text colour, so the hover shows on the pill in either
+    // mode and with any accent.
     if pressed {
-        painter.rect_filled(rect.shrink(theme::PRESS_INSET), corner, c.border);
+        painter.rect_filled(
+            rect.shrink(theme::PRESS_INSET),
+            corner,
+            c.text.gamma_multiply(0.14),
+        );
     } else if hovered {
-        painter.rect_filled(rect, corner, c.card_hover);
+        painter.rect_filled(rect, corner, c.text.gamma_multiply(0.08));
     }
     if hovered {
         // Tooltip: paint a small label below the button.

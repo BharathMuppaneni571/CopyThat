@@ -345,5 +345,12 @@
   "Clear Sensitive Copies": "സെൻസിറ്റീവ് പകർപ്പുകൾ മായ്ക്കുക",
   "Codes, card numbers, keys and passwords are kept like any other copy.": "കോഡുകൾ, കാർഡ് നമ്പറുകൾ, കീകൾ, പാസ്‌വേഡുകൾ എന്നിവ മറ്റ് പകർപ്പുകൾ പോലെ സൂക്ഷിക്കും.",
   "Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.": "ഒറ്റത്തവണ കോഡ്, കാർഡ് നമ്പർ, കീ അല്ലെങ്കിൽ പാസ്‌വേഡ് പോലെ തോന്നുന്ന പകർപ്പുകൾ ഈ സമയത്തിന് ശേഷം ഇല്ലാതാക്കും. സൂക്ഷിക്കാൻ അത് പിൻ ചെയ്യുക.",
-  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 ആ വരി ഒട്ടിക്കുക · Shift+ക്ലിക്ക് പലതും തിരഞ്ഞെടുക്കുക"
+  "Alt+1-9 paste that row · Shift+click pick several": "Alt+1-9 ആ വരി ഒട്ടിക്കുക · Shift+ക്ലിക്ക് പലതും തിരഞ്ഞെടുക്കുക",
+  "Note": "കുറിപ്പ്",
+  "Text": "ടെക്സ്റ്റ്",
+  "{0} characters": "{0} അക്ഷരങ്ങൾ",
+  "{0} lines": "{0} വരികൾ",
+  "1 line": "1 വരി",
+  "Quick Look": "പെട്ടെന്നുള്ള കാഴ്ച",
+  "Ctrl+Y Quick Look": "Ctrl+Y പെട്ടെന്നുള്ള കാഴ്ച"
 }
