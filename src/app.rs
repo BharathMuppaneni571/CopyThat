@@ -63,7 +63,7 @@ pub enum AppEvent {
         closed: bool,
     },
     /// A note editor window is now on screen.
-    EditorShown,
+    EditorShown(Uuid),
     /// A Snooze button was clicked on a note's reminder notification.
     Snooze {
         id: Uuid,
@@ -147,6 +147,8 @@ pub struct CopyThatApp {
     /// The popup opened a note editor and stays open behind it (not on top,
     /// not closed by losing focus to it); it comes back when the editor closes.
     behind_editor: bool,
+    /// An editor to bring to the front next frame (see `raise_editor`).
+    focus_editor: Option<Uuid>,
     /// Set while the popup is waiting to receive keyboard focus.
     focus_requested_at: Option<Instant>,
     /// Extra wake-ups right after startup (see `enforce_hidden`).
@@ -203,6 +205,7 @@ impl CopyThatApp {
             seen_focus: false,
             preview_was_open: false,
             behind_editor: false,
+            focus_editor: None,
             focus_requested_at: None,
             startup_checks: 10,
             system_languages: win32::preferred_ui_languages(),
@@ -452,7 +455,7 @@ impl CopyThatApp {
                         }
                     }
                 }
-                AppEvent::EditorShown => self.drop_below_editor(ctx),
+                AppEvent::EditorShown(id) => self.raise_editor(ctx, id),
             }
         }
     }
@@ -1133,9 +1136,9 @@ impl CopyThatApp {
         if let Some(id) = id
             && let Some(p) = self.editors.get_mut(&id)
         {
-            if p.running() && p.send("focus") {
+            if p.running() {
                 self.stay_behind_editor();
-                self.drop_below_editor(ctx);
+                self.raise_editor(ctx, id);
                 return;
             }
             self.editors.remove(&id);
@@ -1199,7 +1202,7 @@ impl CopyThatApp {
                             let _ = tx.send(AppEvent::Editor { id, closed: false });
                             ctx.request_repaint();
                         } else if line == "shown" {
-                            let _ = tx.send(AppEvent::EditorShown);
+                            let _ = tx.send(AppEvent::EditorShown(id));
                             ctx.request_repaint();
                         }
                     }
@@ -1270,7 +1273,34 @@ impl CopyThatApp {
     /// the editor sits above it.
     fn drop_below_editor(&mut self, ctx: &egui::Context) {
         if self.behind_editor && self.visible {
+            #[cfg(windows)]
+            if let Some(own) = self.own_window {
+                win32::drop_topmost(own);
+            }
             ctx.send_viewport_cmd(ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
+        }
+    }
+
+    /// Put editor `id` in front of the popup: drop the popup's always-on-top
+    /// now, focus the editor next frame. Leaving always-on-top lifts the popup
+    /// above every normal window, so focusing first would leave it behind.
+    fn raise_editor(&mut self, ctx: &egui::Context, id: Uuid) {
+        self.drop_below_editor(ctx);
+        self.focus_editor = Some(id);
+        ctx.request_repaint();
+    }
+
+    /// Second half of `raise_editor`, run once the level change is applied.
+    fn focus_pending_editor(&mut self) {
+        let Some(id) = self.focus_editor.take() else {
+            return;
+        };
+        // The editor is another process: Windows lets it take the foreground
+        // only if we, the foreground app, allow it.
+        #[cfg(windows)]
+        win32::allow_foreground();
+        if let Some(p) = self.editors.get_mut(&id) {
+            p.send("focus");
         }
     }
 
@@ -1648,6 +1678,7 @@ impl eframe::App for CopyThatApp {
     /// Runs every frame and also while the window is hidden (eframe calls it
     /// after `request_repaint`), so events are handled even with no popup.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.focus_pending_editor();
         self.drain_events(ctx);
         self.enforce_hidden(ctx);
         if self.startup_checks == 0

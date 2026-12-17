@@ -146,6 +146,30 @@ pub fn bring_to_front(window: WindowHandle) -> bool {
     unsafe { SetForegroundWindow(window.hwnd()) }.as_bool()
 }
 
+/// Take `window` off always-on-top and tuck it under the foreground window
+/// (the note editor that just opened). Leaving always-on-top alone puts a
+/// window above every normal one, which would cover the editor.
+pub fn drop_topmost(window: WindowHandle) {
+    use windows::Win32::UI::WindowsAndMessaging::HWND_NOTOPMOST;
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    let own = window.hwnd();
+    // SAFETY: z-order only; no move, size or activation. Failure is benign.
+    unsafe {
+        let _ = SetWindowPos(own, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+        let fg = GetForegroundWindow();
+        if !fg.is_invalid() && fg != own {
+            let _ = SetWindowPos(own, Some(fg), 0, 0, 0, 0, flags);
+        }
+    }
+}
+
+/// Let another process (the note editor) take the foreground from us.
+pub fn allow_foreground() {
+    use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+    // SAFETY: no pointers; failure only leaves the other window behind.
+    let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+}
+
 /// Is the window currently shown (WS_VISIBLE)?
 pub fn is_window_visible(window: WindowHandle) -> bool {
     // SAFETY: IsWindowVisible accepts any handle value and only reads state.
