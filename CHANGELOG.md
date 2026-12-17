@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.0.10 — Search filters, quick paste, Quick Look and a softer look
 
 Added
 - Search filters. Start a search with `link:`, `image:`, `code:`, `today:`
@@ -57,6 +57,12 @@ Changed
   shows only while scrolling, larger text is set a little tighter, and in
   dark mode the window has a faint light edge. Floating cards (menus and
   previews) use a soft two-layer shadow.
+
+Fixed
+- Pressing + in the Notes tab opens the note editor in front of the popup
+  instead of behind it (Windows).
+- The About window's dimmed background follows the popup's rounded corners
+  instead of showing square edges.
 
 ## v0.0.9 — Undoable delete, springy tabs and a calmer new note
 

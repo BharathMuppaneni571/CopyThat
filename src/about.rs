@@ -62,13 +62,20 @@ impl About {
             .corner_radius(CornerRadius::same(theme::window_radius()))
             .inner_margin(Margin::symmetric(28, 26))
             .shadow(theme::shadow(&c));
+        // egui's modal backdrop is a square: it would tint the transparent
+        // window corners. Dim the rounded card ourselves instead.
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::unique("copythat-about-dim"),
+        ))
+        .rect_filled(
+            ctx.content_rect(),
+            CornerRadius::same(theme::window_radius()),
+            egui::Color32::from_black_alpha(if c.dark { 140 } else { 70 }),
+        );
         let resp = egui::Modal::new(egui::Id::unique("copythat-about"))
             .frame(frame)
-            .backdrop_color(egui::Color32::from_black_alpha(if c.dark {
-                140
-            } else {
-                70
-            }))
+            .backdrop_color(egui::Color32::TRANSPARENT)
             .show(ctx, |ui| {
                 ui.set_width(260.0);
                 ui.vertical_centered(|ui| {
