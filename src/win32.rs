@@ -83,6 +83,52 @@ pub fn clipboard_is_marked_sensitive() -> bool {
     unsafe { IsClipboardFormatAvailable(format) }.is_ok()
 }
 
+/// The app that owns the foreground window, named by its program file
+/// without ".exe" (for example "chrome" or "1Password"). None for our own
+/// windows or when Windows will not say.
+pub fn foreground_app_name() -> Option<String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    use windows::core::PWSTR;
+
+    // SAFETY: no arguments; returns a handle value or null.
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.0.is_null() {
+        return None;
+    }
+    let mut pid = 0u32;
+    // SAFETY: `hwnd` came from the system and `pid` outlives the call.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    if pid == 0 || pid == std::process::id() {
+        return None;
+    }
+    // SAFETY: plain arguments; the handle is closed below.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    // SAFETY: `buf` holds `len` u16s and both outlive the call.
+    let named = unsafe {
+        QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+    };
+    // SAFETY: `process` is an open handle we own.
+    let _ = unsafe { CloseHandle(process) };
+    named.ok()?;
+    let path = String::from_utf16_lossy(&buf[..len as usize]);
+    std::path::Path::new(&path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+}
+
 // ------------------------------------------------------------------ windows
 
 /// The window that currently has keyboard focus (the user's app before the

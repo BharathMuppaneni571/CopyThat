@@ -716,8 +716,21 @@ impl NoteStore {
 /// Indices into `notes` matching `query` (same matching as history search),
 /// pinned notes first, each group newest-edited first.
 pub fn filter_notes(notes: &[Note], query: &str) -> Vec<usize> {
-    let q = query.trim().to_lowercase();
-    let matches = |n: &Note| q.is_empty() || fuzzy_match(&n.search_text(), &q);
+    use crate::smart::KindFilter;
+    let query = crate::smart::Query::parse(query);
+    let today = chrono::Local::now().date_naive();
+    let q = query.text.as_str();
+    let kind_matches = |n: &Note| match query.kind {
+        None => true,
+        Some(KindFilter::Image) => false,
+        Some(KindFilter::Link) => crate::smart::has_link(&n.text),
+        Some(KindFilter::Code) => crate::smart::looks_like_code(&n.text),
+    };
+    let matches = |n: &Note| {
+        kind_matches(n)
+            && query.day_matches(n.updated_at, today)
+            && (q.is_empty() || fuzzy_match(&n.search_text(), q))
+    };
     let pick = |pinned: bool| {
         notes
             .iter()

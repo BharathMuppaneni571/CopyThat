@@ -472,6 +472,13 @@ impl CopyThatApp {
             Captured::Nothing(_) => None,
         };
         tracing::debug!("clipboard event: {outcome:?}");
+        if matches!(outcome, Some(AddOutcome::Added | AddOutcome::MovedToTop)) {
+            let expires_at = match &ev.captured {
+                Captured::Text(text) if !ev.manual => self.sensitive_expiry(text),
+                _ => None,
+            };
+            self.store.mark_latest(ev.source_app.clone(), expires_at);
+        }
         if ev.manual {
             let note = match &ev.captured {
                 Captured::Nothing(why) => tf("Not saved: {0}", &[why]),
@@ -765,6 +772,7 @@ impl CopyThatApp {
                 self.notes.set_labels(id, &labels);
             }
             UiAction::PasteAs(target, how) => self.paste_as(ctx, target, how),
+            UiAction::PasteMerged(ids) => self.paste_merged(ctx, &ids),
             UiAction::SetNoteArchived(id, archived) => {
                 if self.notes.set_archived(id, archived) {
                     self.ui.set_status(if archived {
@@ -908,6 +916,32 @@ impl CopyThatApp {
     /// Show a notification for each note whose reminder is due, and wake up
     /// again for the next one. Checked at least every minute, so a clock
     /// change or sleep does not delay a reminder for long.
+    /// When a new copy of `text` should be deleted: only when it looks like
+    /// a code, card number, key or password and the setting is on.
+    fn sensitive_expiry(&self, text: &str) -> Option<chrono::DateTime<Utc>> {
+        let minutes = self.store.settings.clear_sensitive_minutes;
+        if minutes == 0 {
+            return None;
+        }
+        let kind = crate::smart::looks_sensitive(text)?;
+        tracing::debug!("copy looks sensitive ({kind:?}); deleting in {minutes} min");
+        Some(Utc::now() + chrono::Duration::minutes(i64::from(minutes)))
+    }
+
+    /// Delete sensitive copies whose time is up, and wake again for the next
+    /// one, even while the popup is hidden.
+    fn expire_sensitive(&mut self, ctx: &egui::Context) {
+        let now = Utc::now();
+        let removed = self.store.remove_expired(now);
+        if removed > 0 {
+            tracing::info!("deleted {removed} sensitive copies");
+        }
+        if let Some(next) = self.store.next_expiry() {
+            let wait = (next - now).to_std().unwrap_or_default();
+            ctx.request_repaint_after(wait + std::time::Duration::from_millis(50));
+        }
+    }
+
     fn fire_reminders(&mut self, ctx: &egui::Context) {
         let now = Utc::now();
         for note in self.notes.take_due(now) {
@@ -993,6 +1027,29 @@ impl CopyThatApp {
                     .set_status(t("The image file was deleted, so the entry was removed."));
                 return;
             }
+            self.ui
+                .set_status(tf("Could not copy to the clipboard: {0}", &[&e]));
+            return;
+        }
+        self.paste_or_close(ctx);
+    }
+
+    /// Put several text entries on the clipboard as one block, one per
+    /// line in the order they were picked, then paste or close like
+    /// choosing one. History is not changed.
+    fn paste_merged(&mut self, ctx: &egui::Context, ids: &[Uuid]) {
+        let texts: Vec<&str> = ids
+            .iter()
+            .filter_map(|&id| self.store.get(id))
+            .filter(|e| e.kind == EntryKind::Text)
+            .map(|e| e.text.trim_end_matches(['\r', '\n']))
+            .collect();
+        if texts.is_empty() {
+            self.ui.set_status(t("Nothing to paste"));
+            return;
+        }
+        let text = texts.join("\n");
+        if let Err(e) = clipboard::write_text(&self.shared, &text) {
             self.ui
                 .set_status(tf("Could not copy to the clipboard: {0}", &[&e]));
             return;
@@ -1274,6 +1331,18 @@ impl CopyThatApp {
             SettingsAction::SetAutoPaste(on) => {
                 self.store.settings.auto_paste = on;
                 self.store.settings_changed();
+            }
+            SettingsAction::SetClearSensitiveMinutes(minutes) => {
+                self.store.settings.clear_sensitive_minutes = minutes;
+                self.store.settings_changed();
+                self.store
+                    .reset_expiry(self.store.settings.clear_sensitive_minutes);
+                self.expire_sensitive(ctx);
+            }
+            SettingsAction::SetIgnoredApps(apps) => {
+                self.store.settings.ignored_apps = apps;
+                self.store.settings_changed();
+                self.shared.apply_settings(&self.store.settings);
             }
             SettingsAction::SetMaxEntries(n) => self.store.set_max_entries(n),
             SettingsAction::SetMaxStorageMb(n) => self.store.set_max_storage_mb(n),
@@ -1597,6 +1666,7 @@ impl eframe::App for CopyThatApp {
             ctx.request_repaint_after(wait);
         }
         self.fire_reminders(ctx);
+        self.expire_sensitive(ctx);
         if let Some(wait) = self.notes.maybe_save(Instant::now()) {
             ctx.request_repaint_after(wait);
         }

@@ -158,7 +158,7 @@ more disk than text, so capturing them is opt-in.
 | F14.10 | Debug-only `COPYTHAT_DEV_OPEN` switch to open a screen at start for UI checks; compiled out of release | — | — | done (`app.rs::dev_open_page`) | app.rs |
 | F14.12 | One font on every system: Inter (bundled, SIL OFL) on macOS and Linux in the popup and the note editor; Segoe UI on Windows | — | — | done (`theme.rs::install_fonts`, `editor.rs::serve` font routes, `editor.css` `@font-face`) | theme.rs, editor.rs, editor.css |
 | F14.13 | Footer shows the two or three main keys as key caps, every shortcut in its tooltip; ⌘ on macOS | — | — | done (`popup_ui.rs::footer`, `command_key`) | popup_ui.rs |
-| F14.14 | Motion: no fade when the popup opens; a new view or tab fades and rises 6 px, the tab bar's ink block slides, menus fade and grow from 97% out of their button; all instant after a key press; no row preview over an open menu | — | — | done (`theme.rs::{MOTION_SECS, ease_since, ease_out, ease_in_out, segmented_with, grow_layer}`, `popup_ui.rs::{show, motion_start}`) | theme.rs, popup_ui.rs |
+| F14.14 | Motion: no fade when the popup opens; tabs, screens and Settings pages share one 0.35 s no-bounce spring, fading from 35% (no blank frame) and rising 6 px, the tab bar's ink block and the Settings menu's pill slide, menus fade and grow from 97% out of their button; all instant after a key press; no row preview over an open menu | — | — | done (`theme.rs::{NAV_SECS, spring, settle_since, fade_in, slide_position, MOTION_SECS, ease_since, ease_out, ease_in_out, segmented_with, grow_layer}`, `popup_ui.rs::{show, motion_start}`) | theme.rs, popup_ui.rs |
 | F14.17 | Press feedback: buttons and row icons pull in 1 px while pressed | — | — | done (`theme.rs::{PressButton, PRESS_INSET, icon_button_at}`, `popup_ui.rs::paint_row_button`) | theme.rs, popup_ui.rs |
 | F14.18 | Warm previews: within 0.5 s of a row preview, the next one shows at once with no fade | — | — | done (`popup_ui.rs::hover_preview`, `PREVIEW_WARM`) | popup_ui.rs |
 | F14.19 | Reduce motion: fades stay, slides and growth go; follows the system setting until set in Settings → Appearance → Motion | system | Appearance | done (`theme.rs::{set_reduce_motion, travel, appear_scale}`, `settings.rs` `reduce_motion`, `{win32,macos,linux}.rs::system_reduces_motion`) | theme.rs, settings.rs, app.rs, main.rs, win32.rs, macos.rs, linux.rs |
@@ -185,6 +185,17 @@ more disk than text, so capturing them is opt-in.
 | F15.2 | Any picked colour stays readable: partner colours derived and the colour darkened/lightened only as needed to meet the design's contrast rules | — | — | done (`theme::derive`, `ensure_contrast`; test `custom_colors_stay_readable_in_both_modes`) | theme.rs |
 | F15.3 | UI language follows the Windows display language; built-in translations for en, es, fr, de, pt, it, hi, ja, zh (no network); other languages fall back to English; RTL not supported | auto | `language` | done (`i18n.rs`, `win32::preferred_ui_languages`; tests `language_detection`, `every_language_translates_every_key_with_the_same_placeholders`, `every_key_used_in_the_source_is_listed`, `every_translation_renders_with_system_fonts`; de, hi, ja, zh screenshot-verified). Translations need a native-speaker review | i18n.rs, assets/i18n/, win32.rs |
 | F15.4 | Language override in Settings → Appearance, applied live (tray menu re-labelled) | Automatic | `language` | done (`app.rs` `SetLanguage`, `tray.rs::Tray::relabel`) | settings.rs, app.rs, tray.rs |
+
+### F16. Search filters, quick paste, merge, sensitive copies and ignored apps (user requests, Dec 2026)
+| ID | Description | Default | Settings | Status | Files |
+|---|---|---|---|---|---|
+| F16.1 | Filter words in the search: `link:`, `image:`, `code:`, `today:`, `yesterday:` (any case, anywhere in the query, with other words). Links are words starting with http(s):// or www.; code is guessed from how the text starts and its symbols | — | — | done (`smart.rs::Query::parse`, `has_link`, `looks_like_code`; `store.rs::filter_indices`, `notes.rs::filter_notes`; tests `parses_filter_words`, `day_filter`, `links_and_code`) | smart.rs, store.rs, notes.rs |
+| F16.2 | Filter chips (Links, Images, Code, Today) under the tabs while searching; a click adds or removes the word, one kind and one day at a time | — | — | done (`popup_ui.rs::filter_chips`, `toggle_filter_word`; test `filter_words_toggle`) | popup_ui.rs |
+| F16.3 | Quick paste: Alt+1…9 (Option on macOS) chooses row 1…9; holding Alt shows key caps on those rows in place of the row buttons. Ctrl+1…3 keep switching tabs | — | — | done (`popup_ui.rs::quick_paste_key`, `paint_quick_key`) | popup_ui.rs |
+| F16.4 | Merge copies: Ctrl/Cmd+click toggles a text row, Shift+click picks a range, Shift+↑↓ extends; check circles show; a bar under the list says how many and offers "Paste together" (Enter) and "Clear" (Esc). Text is joined with new lines in the order picked | — | — | done (`popup_ui.rs::pick_click`, `mark_row`, `merge_bar`; `app.rs::paste_merged`) | popup_ui.rs, app.rs |
+| F16.5 | Clear sensitive copies: a new clipboard copy that looks like a 6–8 digit code, a card number (Luhn), a known API key prefix or a password is deleted after the chosen time, also while the popup is hidden. Pinning keeps it; capture-hotkey copies and older history are never affected; turning it off keeps waiting copies | 5 min | `clear_sensitive_minutes` (0 = off, max 60) | done (`smart.rs::looks_sensitive`; `store.rs::mark_latest`, `remove_expired`, `next_expiry`, `reset_expiry`; `app.rs::expire_sensitive`; tests `sensitive_copies`, `sensitive_copies_expire_unless_pinned`, `expiry_follows_the_setting_and_skips_manual_copies`) | smart.rs, store.rs, app.rs, settings.rs |
+| F16.6 | Ignore apps: copies made while a listed app is in front are not saved (name matched in any case, also "Name 7"); a capture-hotkey copy there says why. Suggestions come from the apps that history copies came from | empty | `ignored_apps` | done (`clipboard.rs::watch_loop`, `settings.rs::app_is_ignored`, `SettingsPanel::ignored_apps`; test `ignored_apps_match_by_name`). Checked on Linux only; the Windows and macOS code compiles but needs a test on those machines | clipboard.rs, settings.rs, win32.rs, macos.rs, linux.rs |
+| F16.7 | Each copy keeps the app it came from: Windows program name (chrome, 1Password), macOS app name, Linux X11 window class (none on Wayland). Shown as "from …" on the row | — | — | done (`platform::foreground_app_name`, `Entry::source_app`; tests `sub_labels`, `reads_wm_class`) | win32.rs, macos.rs, linux.rs, store.rs, popup_ui.rs |
 
 ## Verification status
 
@@ -258,9 +269,6 @@ Changes to another module's public interface, as the spec requires:
   chosen.
 - Text transforms on selection: trim, case change, JSON pretty-print, URL
   encode/decode.
-- Auto-expiry for sensitive-looking entries (for example anything that looks
-  like a password or token, deleted after 60 seconds).
-- Per-app exclusion list, so copies from chosen apps are never recorded.
 - Export and import of history as a JSON or CSV file.
 - Global search across pinned snippets with categories or tags.
 - Dark and light themes, and a compact mode.

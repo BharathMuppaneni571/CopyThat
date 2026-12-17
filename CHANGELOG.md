@@ -1,5 +1,49 @@
 # Changelog
 
+## Unreleased
+
+Added
+- Search filters. Start a search with `link:`, `image:`, `code:`, `today:`
+  or `yesterday:` to show only links, pictures, code or what was copied that
+  day, alone or with other words ("code: cargo"). While you search, chips
+  under the tabs add or remove the filters with one click.
+- Quick paste. Hold Alt (Option on macOS) to see a key on each of the first
+  nine rows, then press Alt+1 to Alt+9 to paste that row. Ctrl+1 to 3 still
+  switch tabs.
+- Paste several copies as one. Ctrl+click (Cmd+click on macOS) or
+  Shift+click rows, or use Shift+↑↓, then press Enter or "Paste together".
+  The copies are joined line by line in the order you picked them. Esc or
+  "Clear" stops picking.
+- Clear sensitive copies (Settings → Capture). A copy that looks like a
+  one-time code, a card number, an API key or a password is deleted after
+  5 minutes by default (Off, 1, 5, 15 or 60 minutes). The row shows
+  "deletes in n min". Pinning a copy keeps it. Copies made with the capture
+  hotkey and copies already in history are never deleted this way.
+- Ignore apps (Settings → Capture). Copies made in apps on this list are
+  never saved. Apps you copied from recently are offered as one-click
+  suggestions. Works on Windows, macOS and Linux (X11 only; Wayland does not
+  say which app is in front).
+- Each copy remembers the app it came from, shown on the row ("from
+  Safari").
+
+Changed
+- Navigation feels smoother. Tabs, screens and the Settings menu now move
+  with one soft spring (0.35 s, no bounce) that does most of its travel in
+  the first tenth of a second, and the content finishes at the same moment
+  as the tab block.
+- No more blank frame when switching tabs or screens: new content starts
+  partly visible and fades in.
+- Tab labels change colour exactly where the sliding block is, so a label
+  no longer turns white on a white background mid-slide.
+- The Settings side menu has a pill that slides to the picked page, and the
+  page fades and rises into place.
+- A softer, Apple-like look: the selected row is a rounded tinted panel
+  instead of a grey row with a green bar, row dividers are gone, icons use
+  a thinner stroke, and Rounded corners are larger (20px window, 14px
+  cards).
+- Text uses seven sizes instead of about twenty, so headings, body text and
+  captions read more clearly.
+
 ## v0.0.9 — Undoable delete, springy tabs and a calmer new note
 
 Changed

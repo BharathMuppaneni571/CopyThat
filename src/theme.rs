@@ -37,7 +37,7 @@ pub struct Palette {
     pub ink_hover: Color32,
     /// Text and icons on `ink` (`--on-ink`).
     pub on_ink: Color32,
-    /// Green accent: toggle on, selection bar, pin icon, focus ring (`--accent`).
+    /// Green accent: toggle on, selected row tint, pin icon, focus ring (`--accent`).
     pub accent: Color32,
     /// Accent for small text (links, status, pinned sub-label). The site's
     /// light `--accent` is 4.4:1 on white, so light mode uses a slightly
@@ -76,7 +76,7 @@ pub const LIGHT: Palette = Palette {
     on_ink: hex(0xFFFFFF),
     accent: hex(0x0B8A4A),
     accent_text: hex(0x087A40),
-    accent_soft: hex(0xE3F5EA),
+    accent_soft: hex(0xEBF6F1),
     border: hex(0xE8E8ED),
     border_strong: hex(0xD2D2D7),
     border_active: hex(0xB0B0B8),
@@ -178,11 +178,24 @@ pub fn derive(base: &Palette, primary: Option<Color32>, secondary: Option<Color3
     if let Some(c) = secondary {
         let accent = ensure_contrast(c, &[p.surface, p.card], 3.0);
         p.accent = accent;
-        p.accent_soft = mix(accent, p.surface, if p.dark { 0.82 } else { 0.88 });
+        p.accent_soft = soft_tint(&p, accent);
         p.selection = mix(accent, p.surface, if p.dark { 0.68 } else { 0.76 });
         p.accent_text = ensure_contrast(c, &[p.surface, p.card, p.accent_soft], 4.5);
     }
     p
+}
+
+/// The selected-row tint for an accent: a light wash of it over the surface,
+/// moved toward the surface only as far as muted text on it needs to stay
+/// readable (4.5:1).
+fn soft_tint(p: &Palette, accent: Color32) -> Color32 {
+    let mut t = if p.dark { 0.82 } else { 0.88 };
+    let mut soft = mix(accent, p.surface, t);
+    while contrast(p.text_muted, soft) < 4.5 && t < 1.0 {
+        t = (t + 0.01_f32).min(1.0);
+        soft = mix(accent, p.surface, t);
+    }
+    soft
 }
 
 /// WCAG contrast ratio between two colours (1.0 to 21.0).
@@ -285,8 +298,8 @@ impl CornerStyle {
     fn shape(self) -> Shape {
         match self {
             Self::Rounded => Shape {
-                window: 16,
-                panel: 12,
+                window: 20,
+                panel: 14,
                 control: PILL,
             },
             Self::Standard => Shape {
@@ -350,6 +363,11 @@ pub fn panel_radius() -> u8 {
 /// Buttons, icon buttons, the search box, tabs, badges, swatches.
 pub fn control_radius() -> u8 {
     corners().shape().control
+}
+
+/// List rows' rounded fill (selected or hovered).
+pub fn row_radius() -> u8 {
+    nested(panel_radius(), 2)
 }
 
 /// Radius for a shape inset by `inset` px inside one with radius `outer`,
@@ -424,6 +442,25 @@ pub fn semibold(size: f32) -> FontId {
 
 pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
+}
+
+/// The type scale: a few fixed sizes, used everywhere, in the spirit of
+/// Apple's text styles. Pick by role, not by eye.
+pub mod size {
+    /// Badges, chips, key caps, tiny labels.
+    pub const CAPTION: f32 = 11.5;
+    /// Dates, sources, hints and other secondary text.
+    pub const SECONDARY: f32 = 12.5;
+    /// Compact body: menu items, row buttons, dense lists.
+    pub const CALLOUT: f32 = 13.5;
+    /// Body text, tabs, buttons.
+    pub const BODY: f32 = 14.0;
+    /// Section and dialog titles.
+    pub const HEADLINE: f32 = 15.0;
+    /// Screen titles.
+    pub const TITLE: f32 = 20.0;
+    /// The About screen's name.
+    pub const LARGE: f32 = 22.0;
 }
 
 // ----------------------------------------------------------------- visuals
@@ -505,11 +542,14 @@ pub fn apply_visuals(ctx: &egui::Context) {
         s.spacing.item_spacing = vec2(8.0, 6.0);
         s.spacing.button_padding = vec2(14.0, 6.0);
         s.spacing.interact_size.y = 30.0;
-        s.text_styles.insert(egui::TextStyle::Body, regular(14.5));
-        s.text_styles.insert(egui::TextStyle::Button, regular(14.0));
-        s.text_styles.insert(egui::TextStyle::Small, regular(12.0));
         s.text_styles
-            .insert(egui::TextStyle::Heading, semibold(20.0));
+            .insert(egui::TextStyle::Body, regular(size::BODY));
+        s.text_styles
+            .insert(egui::TextStyle::Button, regular(size::BODY));
+        s.text_styles
+            .insert(egui::TextStyle::Small, regular(size::SECONDARY));
+        s.text_styles
+            .insert(egui::TextStyle::Heading, semibold(size::TITLE));
     });
 }
 
@@ -542,7 +582,7 @@ pub fn card() -> egui::Frame {
 pub fn section_title(ui: &mut Ui, text: &str) {
     ui.label(
         egui::RichText::new(text)
-            .font(semibold(14.5))
+            .font(semibold(size::BODY))
             .color(p().text),
     );
 }
@@ -550,7 +590,7 @@ pub fn section_title(ui: &mut Ui, text: &str) {
 pub fn muted(ui: &mut Ui, text: impl Into<String>) {
     ui.label(
         egui::RichText::new(text.into())
-            .font(regular(12.5))
+            .font(regular(size::SECONDARY))
             .color(p().text_muted),
     );
 }
@@ -569,7 +609,7 @@ pub fn primary_button(text: &str) -> PressButton {
     PressButton(
         egui::Button::new(
             egui::RichText::new(text.to_string())
-                .font(semibold(14.0))
+                .font(semibold(size::BODY))
                 .color(c.on_ink),
         )
         .fill(c.ink)
@@ -605,7 +645,7 @@ pub fn danger_button(text: &str) -> PressButton {
     PressButton(
         egui::Button::new(
             egui::RichText::new(text.to_string())
-                .font(semibold(14.0))
+                .font(semibold(size::BODY))
                 .color(fg),
         )
         .fill(fill)
@@ -736,15 +776,39 @@ pub fn ease_in_out(t: f32) -> f32 {
     cubic_bezier(0.77, 0.0, 0.175, 1.0, t)
 }
 
-/// How long a segmented control's ink block takes to spring to a new segment.
-pub const INK_SECS: f32 = 0.26;
+/// How long navigation takes to settle: a new tab or screen, the tab
+/// bar's block, the Settings side menu's pill. One duration, so everything
+/// that moves together arrives together.
+pub const NAV_SECS: f32 = 0.35;
 
-/// Ease-out with a small overshoot (about 6%) that settles back: the tab
-/// bar's springy slide.
-pub fn ease_out_back(t: f32) -> f32 {
-    const S: f32 = 1.2;
-    let u = t.clamp(0.0, 1.0) - 1.0;
-    1.0 + (S + 1.0) * u * u * u + S * u * u
+/// A critically damped spring (no bounce), the way Apple's controls move:
+/// fast at first, then settling smoothly, with no overshoot. `t` is the
+/// progress through [`NAV_SECS`], 0 to 1; the curve is scaled to end at
+/// exactly 1. Its response is 0.3 s, Apple's default for interactive springs.
+pub fn spring(t: f32) -> f32 {
+    // Angular frequency times NAV_SECS: 2π / response × duration.
+    const K: f32 = std::f32::consts::TAU / 0.3 * NAV_SECS;
+    let t = t.clamp(0.0, 1.0);
+    let raw = |x: f32| 1.0 - (1.0 + K * x) * (-K * x).exp();
+    raw(t) / raw(1.0)
+}
+
+/// Progress (0 to 1) of navigation that started at `since`, on [`spring`].
+/// Keeps repainting until it settles.
+pub fn settle_since(ctx: &egui::Context, since: f64) -> f32 {
+    let now = ctx.input(|i| i.time);
+    let t = ((now - since) as f32 / NAV_SECS).clamp(0.0, 1.0);
+    if t < 1.0 {
+        ctx.request_repaint();
+    }
+    spring(t)
+}
+
+/// Opacity for content that is arriving, at progress `e`. It starts partly
+/// visible instead of at nothing, so a tab or screen change never shows an
+/// empty frame.
+pub fn fade_in(e: f32) -> f32 {
+    0.35 + 0.65 * e.clamp(0.0, 1.0)
 }
 
 /// CSS `cubic-bezier(x1, y1, x2, y2)` at progress `x` (0 to 1).
@@ -846,7 +910,7 @@ pub fn grow_layer(
 }
 
 /// Equal-width segmented control: the selected segment is an ink block
-/// with on-ink text that springs to a newly picked segment, the rest sit on
+/// with on-ink text that slides to a newly picked segment, the rest sit on
 /// the card grey. Returns the newly clicked index, if any.
 /// `id_salt` must be unique among segmented controls on the same screen.
 pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -> Option<usize> {
@@ -867,39 +931,48 @@ pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -
         )
     };
     // The ink block's position in segments, sliding to `selected`.
-    let at = ink_position(
-        ui.ctx(),
-        base.with("ink"),
-        selected,
-        !reduce_motion(),
-    );
+    let at = slide_position(ui.ctx(), base.with("ink"), selected);
     let radius = CornerRadius::same(nested(control_radius(), 3));
     let mut hover_fill = None;
-    let mut texts = Vec::with_capacity(labels.len());
+    let mut segments = Vec::with_capacity(labels.len());
     for (i, label) in labels.iter().enumerate() {
         let r = seg_rect(i as f32);
         let resp = ui
             .interact(r, base.with(i), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        // A label reads as selected while the ink block covers its middle.
-        let under_ink = (at - i as f32).abs() < 0.5;
-        let (color, font) = if under_ink {
-            (c.on_ink, semibold(14.0))
-        } else {
-            (c.text, regular(14.0))
-        };
         if resp.hovered() && i != selected {
             hover_fill = Some(r);
         }
-        texts.push((r, *label, font, color, resp));
+        segments.push((r, *label, resp));
     }
     if let Some(r) = hover_fill {
         painter.rect_filled(r, radius, c.card_hover);
     }
-    // Its overshoot squashes against the track's ends instead of leaving it.
-    painter.rect_filled(seg_rect(at).intersect(inner), radius, c.ink);
-    for (i, (r, label, font, color, resp)) in texts.into_iter().enumerate() {
-        painter.text(r.center(), egui::Align2::CENTER_CENTER, label, font, color);
+    // Every label is drawn twice: plain on the track, then in on-ink colour
+    // clipped to the block. A label changes colour exactly where the block
+    // covers it, so none disappears while the block slides.
+    let ink = seg_rect(at);
+    for (r, label, _) in &segments {
+        painter.text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            *label,
+            regular(size::BODY),
+            c.text,
+        );
+    }
+    painter.rect_filled(ink, radius, c.ink);
+    let on_ink = painter.with_clip_rect(ink.intersect(painter.clip_rect()));
+    for (r, label, _) in &segments {
+        on_ink.text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            *label,
+            semibold(size::BODY),
+            c.on_ink,
+        );
+    }
+    for (i, (r, _, resp)) in segments.into_iter().enumerate() {
         if resp.has_focus() {
             focus_ring(ui, r, nested(control_radius(), 3));
         }
@@ -910,10 +983,12 @@ pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -
     clicked
 }
 
-/// Where a segmented control's ink block is, in segments: it springs to
-/// `selected` with [`ease_out_back`] over [`INK_SECS`], from wherever it
-/// was, or at once when `slide` is false.
-fn ink_position(ctx: &egui::Context, id: egui::Id, selected: usize, slide: bool) -> f32 {
+/// Where a sliding selection (the tab bar's block, the Settings side
+/// menu's pill) is, in items: it moves to `selected` on [`spring`] over
+/// [`NAV_SECS`], from wherever it was, so a second click mid-slide turns it
+/// smoothly. With reduced motion it jumps.
+pub fn slide_position(ctx: &egui::Context, id: egui::Id, selected: usize) -> f32 {
+    let slide = !reduce_motion();
     let now = ctx.input(|i| i.time);
     let target = selected as f32;
     // (where it started, where it is going, when it started)
@@ -923,8 +998,8 @@ fn ink_position(ctx: &egui::Context, id: egui::Id, selected: usize, slide: bool)
         f64::NEG_INFINITY,
     ));
     let current = |now: f64| {
-        let t = ((now - start) as f32 / INK_SECS).clamp(0.0, 1.0);
-        from + (to - from) * ease_out_back(t)
+        let t = ((now - start) as f32 / NAV_SECS).clamp(0.0, 1.0);
+        from + (to - from) * spring(t)
     };
     let state = if to == target {
         (from, to, start)
@@ -935,11 +1010,11 @@ fn ink_position(ctx: &egui::Context, id: egui::Id, selected: usize, slide: bool)
     };
     ctx.data_mut(|d| d.insert_temp(id, state));
     let (from, to, start) = state;
-    let t = ((now - start) as f32 / INK_SECS).clamp(0.0, 1.0);
+    let t = ((now - start) as f32 / NAV_SECS).clamp(0.0, 1.0);
     if t < 1.0 {
         ctx.request_repaint();
     }
-    from + (to - from) * ease_out_back(t)
+    from + (to - from) * spring(t)
 }
 
 /// Number box with up/down chevrons inside, like the design's spinners.
@@ -1068,7 +1143,7 @@ pub fn warning(ui: &mut Ui, text: &str) {
                 icon_warning(ui, r);
                 ui.label(
                     egui::RichText::new(text)
-                        .font(regular(12.5))
+                        .font(regular(size::SECONDARY))
                         .color(c.warn_fg),
                 );
             });
@@ -1135,7 +1210,7 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 fn chevron(ui: &Ui, r: Rect, up: bool, color: Color32) {
     let c = r.center();
     let (dx, dy) = (3.5, 2.0);
-    let s = Stroke::new(1.5, color);
+    let s = Stroke::new(ICON_STROKE, color);
     let (a, b, d) = if up {
         (
             pos2(c.x - dx, c.y + dy),
@@ -1153,8 +1228,12 @@ fn chevron(ui: &Ui, r: Rect, up: bool, color: Color32) {
     ui.painter().line_segment([b, d], s);
 }
 
+/// One line weight for every icon, thin like Apple's SF Symbols at this
+/// size, so the set reads as one family.
+pub const ICON_STROKE: f32 = 1.25;
+
 pub fn icon_search(ui: &Ui, r: Rect, color: Color32) {
-    let s = Stroke::new(1.6, color);
+    let s = Stroke::new(ICON_STROKE, color);
     let c = r.center() - vec2(1.5, 1.5);
     let rad = r.width().min(r.height()) * 0.32;
     ui.painter().circle_stroke(c, rad, s);
@@ -1166,7 +1245,7 @@ pub fn icon_search(ui: &Ui, r: Rect, color: Color32) {
 pub fn icon_info(ui: &Ui, r: Rect, color: Color32) {
     let c = r.center();
     let rad = r.width().min(r.height()) / 2.0;
-    let s = Stroke::new(1.5, color);
+    let s = Stroke::new(ICON_STROKE, color);
     ui.painter().circle_stroke(c, rad, s);
     ui.painter()
         .circle_filled(c - vec2(0.0, rad * 0.45), 1.2, color);
@@ -1177,7 +1256,7 @@ pub fn icon_info(ui: &Ui, r: Rect, color: Color32) {
 pub fn icon_plus(ui: &Ui, r: Rect, color: Color32) {
     let c = r.center();
     let h = r.width().min(r.height()) / 2.0;
-    let s = Stroke::new(1.7, color);
+    let s = Stroke::new(ICON_STROKE, color);
     ui.painter()
         .line_segment([c - vec2(h, 0.0), c + vec2(h, 0.0)], s);
     ui.painter()
@@ -1187,7 +1266,7 @@ pub fn icon_plus(ui: &Ui, r: Rect, color: Color32) {
 pub fn icon_gear(ui: &Ui, r: Rect, color: Color32) {
     let c = r.center();
     let rad = r.width().min(r.height()) / 2.0;
-    let s = Stroke::new(1.5, color);
+    let s = Stroke::new(ICON_STROKE, color);
     for i in 0..8 {
         let a = i as f32 * std::f32::consts::TAU / 8.0;
         let dir = vec2(a.cos(), a.sin());
@@ -1202,7 +1281,7 @@ pub fn icon_gear(ui: &Ui, r: Rect, color: Color32) {
 
 /// Outline push-pin, tilted like the design.
 pub fn icon_pin(ui: &Ui, r: Rect, color: Color32) {
-    let s = Stroke::new(1.5, color);
+    let s = Stroke::new(ICON_STROKE, color);
     let c = r.center();
     let k = r.width().min(r.height()) / 16.0;
     // Pin drawn pointing down, then rotated 45° about the centre.
@@ -1244,7 +1323,7 @@ pub fn note_color(color: crate::notes::NoteColor) -> Color32 {
 
 /// Tag for a note's color and labels: a label shape with a hole.
 pub fn icon_tag(ui: &Ui, r: Rect, color: Color32) {
-    let s = Stroke::new(1.4, color);
+    let s = Stroke::new(ICON_STROKE, color);
     let k = r.width().min(r.height()) / 16.0;
     let c = r.center();
     let at = |x: f32, y: f32| c + vec2(x, y) * k;
@@ -1264,7 +1343,7 @@ pub fn icon_tag(ui: &Ui, r: Rect, color: Color32) {
 
 /// Archive box: a lid over a box with a handle slot.
 pub fn icon_archive(ui: &Ui, r: Rect, color: Color32) {
-    let s = Stroke::new(1.4, color);
+    let s = Stroke::new(ICON_STROKE, color);
     let k = r.width().min(r.height()) / 16.0;
     let c = r.center();
     let at = |x: f32, y: f32| c + vec2(x, y) * k;
@@ -1281,7 +1360,7 @@ pub fn icon_archive(ui: &Ui, r: Rect, color: Color32) {
 
 /// Bell for reminders: a dome on a rim, with the clapper below.
 pub fn icon_bell(ui: &Ui, r: Rect, color: Color32) {
-    let s = Stroke::new(1.4, color);
+    let s = Stroke::new(ICON_STROKE, color);
     let k = r.width().min(r.height()) / 16.0;
     let c = r.center();
     let at = |x: f32, y: f32| c + vec2(x, y) * k;
@@ -1304,7 +1383,7 @@ pub fn icon_bell(ui: &Ui, r: Rect, color: Color32) {
 
 /// Notepad: a page with a folded top-right corner and three text lines.
 pub fn icon_note(ui: &Ui, r: Rect, color: Color32) {
-    let s = Stroke::new(1.3, color);
+    let s = Stroke::new(ICON_STROKE, color);
     let k = r.width().min(r.height()) / 16.0;
     let c = r.center();
     let at = |x: f32, y: f32| c + vec2(x, y) * k;
@@ -1329,7 +1408,7 @@ pub fn icon_note(ui: &Ui, r: Rect, color: Color32) {
 }
 
 pub fn icon_image(ui: &Ui, r: Rect, color: Color32) {
-    let s = Stroke::new(1.3, color);
+    let s = Stroke::new(ICON_STROKE, color);
     ui.painter()
         .rect_stroke(r, CornerRadius::same(2), s, StrokeKind::Inside);
     let b = r.shrink(2.5);
@@ -1353,7 +1432,7 @@ pub fn icon_image(ui: &Ui, r: Rect, color: Color32) {
 
 /// Trash-can icon for the delete action.
 pub fn icon_trash(ui: &Ui, r: Rect, color: Color32) {
-    let s = Stroke::new(1.4, color);
+    let s = Stroke::new(ICON_STROKE, color);
     let c = r.center();
     let w = r.width().min(r.height());
     let hw = w * 0.35;
@@ -1416,7 +1495,7 @@ pub fn icon_trash(ui: &Ui, r: Rect, color: Color32) {
 
 /// Pencil / edit icon.
 pub fn icon_edit(ui: &Ui, r: Rect, color: Color32) {
-    let s = Stroke::new(1.4, color);
+    let s = Stroke::new(ICON_STROKE, color);
     let c = r.center();
     let w = r.width().min(r.height());
     let h = w * 0.4;
@@ -1436,7 +1515,7 @@ pub fn icon_edit(ui: &Ui, r: Rect, color: Color32) {
 
 /// Copy icon: two overlapping pages (front one full, back one peeking out).
 pub fn icon_copy(ui: &Ui, r: Rect, color: Color32) {
-    let s = Stroke::new(1.4, color);
+    let s = Stroke::new(ICON_STROKE, color);
     let w = r.width().min(r.height());
     let page = vec2(w * 0.55, w * 0.65);
     let corner = CornerRadius::same(2);
@@ -1487,7 +1566,7 @@ mod tests {
         set_dark(false);
         apply(&ctx);
         let mut out = ctx.run_ui(Default::default(), |ui| {
-            ui.label(egui::RichText::new("x").font(semibold(14.0)));
+            ui.label(egui::RichText::new("x").font(semibold(size::BODY)));
             let mut on = true;
             toggle(ui, &mut on);
             segmented(ui, "t", &["A", "B", "C"], 1);
@@ -1512,7 +1591,11 @@ mod tests {
         );
         assert!(
             contrast(c.text, c.accent_soft) >= 4.5,
-            "{what}: pinned row text"
+            "{what}: selected row text"
+        );
+        assert!(
+            contrast(c.text_muted, c.accent_soft) >= 4.5,
+            "{what}: selected row sub-label"
         );
         assert!(contrast(c.on_ink, c.ink) >= 4.5, "{what}: on_ink");
         assert!(contrast(c.accent, c.card) >= 3.0, "{what}: accent");
@@ -1567,10 +1650,13 @@ mod tests {
                 assert!(contrast(c.accent_text, bg) >= 4.5, "{c:?}");
             }
             assert!(contrast(c.accent_text, c.accent_soft) >= 4.5);
+            // Selected rows sit on accent_soft.
+            assert!(contrast(c.text, c.accent_soft) >= 4.5, "{c:?}");
+            assert!(contrast(c.text_muted, c.accent_soft) >= 4.5, "{c:?}");
             assert!(contrast(c.on_ink, c.ink) >= 4.5);
             assert!(contrast(c.warn_fg, c.warn_bg) >= 4.5);
             assert!(contrast(c.err, c.surface) >= 4.5);
-            // Non-text: the selection bar and toggle-on track.
+            // Non-text: the toggle-on track.
             assert!(contrast(c.accent, c.card) >= 3.0);
         }
     }
@@ -1592,13 +1678,20 @@ mod tests {
         assert!((ease_out(0.5) - 0.9660).abs() < 0.002);
         assert!((ease_in_out(0.1) - 0.0064).abs() < 0.002);
         assert!((ease_in_out(0.5) - 0.5960).abs() < 0.002);
-        // The tab bar's spring: starts at 0, overshoots a little, ends at 1.
-        assert_eq!(ease_out_back(0.0), 0.0);
-        assert!((ease_out_back(1.0) - 1.0).abs() < 1e-6);
-        let peak = (1..100)
-            .map(|i| ease_out_back(i as f32 / 100.0))
-            .fold(0.0, f32::max);
-        assert!(peak > 1.02 && peak < 1.08, "{peak}");
+        // Navigation's spring: starts at 0, ends at exactly 1, never
+        // overshoots and never moves backwards.
+        assert_eq!(spring(0.0), 0.0);
+        assert!((spring(1.0) - 1.0).abs() < 1e-6);
+        let mut last = 0.0;
+        for i in 1..=100 {
+            let v = spring(i as f32 / 100.0);
+            assert!(v >= last && v <= 1.0 + 1e-6, "{i}: {v}");
+            last = v;
+        }
+        // Mostly there by half way, so it feels quick.
+        assert!(spring(0.5) > 0.8, "{}", spring(0.5));
+        // New content is never fully invisible.
+        assert!(fade_in(0.0) > 0.3 && (fade_in(1.0) - 1.0).abs() < 1e-6);
         // Out of range clamps.
         assert_eq!(ease_out(-1.0), 0.0);
         assert_eq!(ease_out(2.0), 1.0);

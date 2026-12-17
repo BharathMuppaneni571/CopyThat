@@ -160,6 +160,13 @@ pub struct Entry {
     pub manual: bool,
     #[serde(default)]
     pub source: Source,
+    /// The app the copy was made in, as the system names it, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_app: Option<String>,
+    /// When a copy that looks sensitive (a code, card number, key or
+    /// password) is deleted. None = kept like any other entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
 }
 
 impl Entry {
@@ -178,6 +185,8 @@ impl Entry {
             pinned: false,
             manual: source == Source::Manual,
             source,
+            source_app: None,
+            expires_at: None,
         }
     }
 
@@ -196,6 +205,8 @@ impl Entry {
             pinned: false,
             manual: false,
             source: Source::Clipboard,
+            source_app: None,
+            expires_at: None,
         }
     }
 
@@ -299,6 +310,8 @@ fn migrate_v1(v1: V1File) -> HistoryFile {
             pinned: e.pinned,
             manual: false,
             source: Source::Clipboard,
+            source_app: None,
+            expires_at: None,
         })
         .collect();
     let settings = Settings {
@@ -598,6 +611,79 @@ impl Store {
         outcome
     }
 
+    /// Note where the newest entry was copied and, for a copy that looks
+    /// sensitive, when to delete it. Called right after `add_text` or
+    /// `add_image` recorded a clipboard copy. Pinned and manual entries
+    /// never expire.
+    pub fn mark_latest(&mut self, app: Option<String>, expires_at: Option<DateTime<Utc>>) {
+        let Some(entry) = self.entries.first_mut() else {
+            return;
+        };
+        let mut changed = false;
+        if app.is_some() && entry.source_app != app {
+            entry.source_app = app;
+            changed = true;
+        }
+        if expires_at.is_some() && !entry.pinned && !entry.manual {
+            entry.expires_at = expires_at;
+            changed = true;
+        }
+        if changed {
+            self.touch();
+        }
+    }
+
+    /// Delete unpinned entries whose `expires_at` has passed. Returns how
+    /// many were deleted.
+    pub fn remove_expired(&mut self, now: DateTime<Utc>) -> usize {
+        let (expired, kept): (Vec<Entry>, Vec<Entry>) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|e| !e.pinned && e.expires_at.is_some_and(|at| at <= now));
+        self.entries = kept;
+        if !expired.is_empty() {
+            self.delete_files_of(&expired);
+            self.touch();
+        }
+        expired.len()
+    }
+
+    /// The soonest time an entry is due to be deleted, if any.
+    pub fn next_expiry(&self) -> Option<DateTime<Utc>> {
+        self.entries
+            .iter()
+            .filter(|e| !e.pinned)
+            .filter_map(|e| e.expires_at)
+            .min()
+    }
+
+    /// Apply a new "Clear sensitive copies" time to entries already waiting
+    /// to be deleted. 0 means they are kept like any other entry.
+    pub fn reset_expiry(&mut self, minutes: u32) {
+        let mut changed = false;
+        for e in self.entries.iter_mut().filter(|e| e.expires_at.is_some()) {
+            e.expires_at =
+                (minutes > 0).then(|| e.updated_at + chrono::Duration::minutes(i64::from(minutes)));
+            changed = true;
+        }
+        if changed {
+            self.touch();
+        }
+    }
+
+    /// Apps that copies in history came from, newest first, each once.
+    pub fn recent_source_apps(&self, limit: usize) -> Vec<String> {
+        let mut seen: Vec<String> = Vec::new();
+        for app in self.entries.iter().filter_map(|e| e.source_app.as_ref()) {
+            if !seen.iter().any(|s| s.eq_ignore_ascii_case(app)) {
+                seen.push(app.clone());
+                if seen.len() == limit {
+                    break;
+                }
+            }
+        }
+        seen
+    }
+
     /// Sum of `storage_bytes` over all entries.
     pub fn total_bytes(&self) -> u64 {
         self.entries.iter().map(Entry::storage_bytes).sum()
@@ -652,6 +738,10 @@ impl Store {
         let entry = self.entries.iter_mut().find(|e| e.id == id)?;
         entry.pinned = !entry.pinned;
         entry.updated_at = Utc::now();
+        // A pinned entry is kept, even one that looked sensitive.
+        if entry.pinned {
+            entry.expires_at = None;
+        }
         let now = entry.pinned;
         // Unpinning can push the unpinned count over a limit.
         self.evict();
@@ -806,8 +896,24 @@ pub fn filter_entries<'a>(entries: &'a [Entry], query: &str) -> Vec<&'a Entry> {
 
 /// Same as [`filter_entries`] but returns indices into `entries`.
 pub fn filter_indices(entries: &[Entry], query: &str) -> Vec<usize> {
-    let q = query.trim().to_lowercase();
-    let matches = |e: &Entry| q.is_empty() || fuzzy_match(&e.search_text().to_lowercase(), &q);
+    let query = crate::smart::Query::parse(query);
+    let today = chrono::Local::now().date_naive();
+    let q = query.text.as_str();
+    let kind_matches = |e: &Entry| match query.kind {
+        None => true,
+        Some(crate::smart::KindFilter::Image) => e.kind == EntryKind::Image,
+        Some(crate::smart::KindFilter::Link) => {
+            e.kind == EntryKind::Text && crate::smart::has_link(&e.text)
+        }
+        Some(crate::smart::KindFilter::Code) => {
+            e.kind == EntryKind::Text && crate::smart::looks_like_code(&e.text)
+        }
+    };
+    let matches = |e: &Entry| {
+        kind_matches(e)
+            && query.day_matches(e.updated_at, today)
+            && (q.is_empty() || fuzzy_match(&e.search_text().to_lowercase(), q))
+    };
     let pick = |pinned: bool| {
         entries
             .iter()
@@ -1395,5 +1501,58 @@ mod tests {
             format!("{} (3 days ago)", local_date(three))
         );
         assert!(!local_date(three).is_empty());
+    }
+
+    #[test]
+    fn sensitive_copies_expire_unless_pinned() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = store_in(dir.path());
+        let now = Utc::now();
+        s.add_text("keep", Source::Clipboard);
+        s.add_text("481902", Source::Clipboard);
+        s.mark_latest(
+            Some("Messages".into()),
+            Some(now + chrono::Duration::minutes(5)),
+        );
+        assert_eq!(s.entries[0].source_app.as_deref(), Some("Messages"));
+        assert_eq!(s.next_expiry(), Some(now + chrono::Duration::minutes(5)));
+        s.add_text("sk-live-key-0000000000000000", Source::Clipboard);
+        s.mark_latest(None, Some(now + chrono::Duration::minutes(1)));
+        let pinned = s.entries[0].id;
+        s.toggle_pin(pinned);
+
+        assert_eq!(s.remove_expired(now), 0, "nothing is due yet");
+        assert_eq!(s.remove_expired(now + chrono::Duration::minutes(6)), 1);
+        let texts: Vec<&str> = s.entries.iter().map(|e| e.text.as_str()).collect();
+        assert_eq!(texts, ["sk-live-key-0000000000000000", "keep"]);
+        assert_eq!(s.next_expiry(), None);
+        assert_eq!(s.recent_source_apps(5), Vec::<String>::new());
+    }
+
+    #[test]
+    fn expiry_follows_the_setting_and_skips_manual_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = store_in(dir.path());
+        s.add_text("4111 1111 1111 1111", Source::Clipboard);
+        let at = s.entries[0].updated_at;
+        s.mark_latest(
+            Some("chrome".into()),
+            Some(at + chrono::Duration::minutes(5)),
+        );
+        s.reset_expiry(15);
+        assert_eq!(
+            s.entries[0].expires_at,
+            Some(at + chrono::Duration::minutes(15))
+        );
+        s.reset_expiry(0);
+        assert_eq!(
+            s.entries[0].expires_at, None,
+            "turning it off keeps the copy"
+        );
+
+        s.add_text("Hunter2!secret", Source::Manual);
+        s.mark_latest(Some("Chrome".into()), Some(Utc::now()));
+        assert_eq!(s.entries[0].expires_at, None, "a manual capture is kept");
+        assert_eq!(s.recent_source_apps(5), ["Chrome"]);
     }
 }

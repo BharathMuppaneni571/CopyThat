@@ -78,12 +78,12 @@ impl About {
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(APP_NAME)
-                            .font(theme::semibold(22.0))
+                            .font(theme::semibold(theme::size::LARGE))
                             .color(c.text),
                     );
                     ui.label(
                         RichText::new(format!("v{VERSION}"))
-                            .font(theme::regular(13.5))
+                            .font(theme::regular(theme::size::CALLOUT))
                             .color(c.text_muted),
                     );
                     ui.add_space(10.0);
@@ -91,7 +91,7 @@ impl About {
                     // website link; every translation keeps the name as is.
                     let tagline = t(TAGLINE);
                     let (before, after) = tagline.split_once(BRAND).unwrap_or((tagline, ""));
-                    let font = theme::regular(14.0);
+                    let font = theme::regular(theme::size::BODY);
                     let width: f32 = [before, BRAND, after]
                         .iter()
                         .map(|s| {

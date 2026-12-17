@@ -15,7 +15,7 @@ Source: `src/popup_ui.rs` (`search_box`). 36px tall, `radius-control` corners, `
 
 One entry in the clipboard history list: a two-line preview (or an image thumbnail) above a sub-label of stacked facts.
 
-Source: `src/popup_ui.rs` (`list`, `sub_label`). Padding `space-row-x` × `space-row-y`, 26px pin column, hairline `border` below. Backgrounds: `surface`, `card-hover` on hover, `card` when selected, `accent-soft` when pinned (selected or not). The selected row also gets a 3px `accent` bar on the left, which is what marks selection on a pinned row. Pinned rows show an `accent` pin and an `accent-text` sub-label.
+Source: `src/popup_ui.rs` (`list`, `sub_label`). Padding `space-row-x` × `space-row-y`, 26px pin column, no divider. Hover and selection are rounded panels inset 1px top and bottom (`row_radius`, the panel radius nested by 2px): `card-hover` on hover, `accent-soft` when selected, nothing otherwise. Pinned rows show an `accent` pin and an `accent-text` sub-label.
 
 - The preview is the first 120 characters, two lines, cut with "…"; images show a thumbnail up to 160×64 with a `radius-thumb` outline.
 - Sub-label: "Pinned · manual · 2 min ago" or "1920×1080 · 1.2 MB · just now".
@@ -55,7 +55,7 @@ Source: `src/theme.rs` (`toggle`, `toggle_row`). 40×22px pill track, 16px white
 
 A segmented control (`radius-control` corners) for picking one of a few options; the selected segment is an `ink` block (nested 3px tighter) with `on-ink` semibold text.
 
-Source: `src/theme.rs` (`segmented`). Full width, 34px tall, `card` track with a 3px inset, `card-hover` on a hovered segment. The ink block slides to a newly picked segment over `MOTION_SECS`.
+Source: `src/theme.rs` (`segmented`). Full width, 34px tall, `card` track with a 3px inset, `card-hover` on a hovered segment. The ink block springs to a newly picked segment (`theme::spring`, `NAV_SECS`) with no overshoot. Labels are drawn in `text`, then the on-ink labels are drawn again, semibold, clipped to the moving block, so the colour changes exactly at its edge.
 
 - Used for Capture Mode: Always / Hotkey / Paused, and the popup's History / Pinned / Notes tabs.
 - The consumer supplies the labels and the selected index; keep to 2–4 short labels.
@@ -112,3 +112,19 @@ Source: `src/popup_ui.rs` (`paste_menu_ui`). A 200px menu in the same frame as t
 ## NotesTransferSection
 
 Source: `src/settings.rs` (Storage page, "Notes" section). Between History and Data Location, after a hairline: the section title, then "Export notes as Markdown" and "Import notes" as secondary buttons on one line, a muted line saying what each does, and the last result under it (`accent-text` for done, `err` for a problem). While the file picker is open the popup is hidden; it comes back on the Notes tab with "Imported n notes" in the status line, or on this page when the picker is cancelled.
+
+## FilterChips
+
+Source: `src/popup_ui.rs` (`filter_chips`, `label_chip`). Shown under the tabs only while searching: four 24px chips (Links, Images, Code, Today) in the label chip style, `ink` with `on-ink` text when the filter is in the query, outlined otherwise. A click rewrites the query, keeps focus in the search box and puts the cursor at the end.
+
+## QuickKeyCaps
+
+Source: `src/popup_ui.rs` (`paint_quick_key`). While Alt (Option) is held, each of the first nine rows shows a key cap at its right edge ("Alt+1", "⌥1"): `text` on `card` with a 1px `border-strong` outline. The row's hover buttons are hidden while the caps show, so nothing overlaps.
+
+## MergeBar
+
+Source: `src/popup_ui.rs` (`merge_bar`, `paint_check_circle`). While rows are picked, text rows get a check circle before the title (filled `accent` with a white check when picked, a `border-active` ring otherwise) and picked rows use the selection tint. A 38px `accent-soft` bar with the panel radius sits under the list, above the footer, so rows under the pointer never move: "n selected" in 13.5px semibold on the left, then "Clear" (secondary) and "Paste together" (primary, enabled from 2 rows) on the right.
+
+## SensitiveAndIgnoredApps
+
+Source: `src/settings.rs` (Capture page: `clear_sensitive_control`, `SettingsPanel::ignored_apps`). After Auto-Paste and a hairline: "Clear Sensitive Copies" as a five-part segmented control (Off, 1 min, 5 min, 15 min, 1 hour) with a muted line under it. After another hairline: "Ignore Apps", a muted line, the listed apps as removable chips ("Slack ×"), a text field with an "Add" primary button, and "Recently copied from:" with "+ app" chips. On Linux a muted line says it works on X11 only. History rows add "deletes in n min" and "from app" to their sub line.

@@ -86,7 +86,7 @@ pub struct Settings {
     /// User colour for primary buttons and selections, "#RRGGBB"; None =
     /// design default (Settings → Appearance).
     pub primary_color: Option<String>,
-    /// User colour for switches, the selection bar, pins and links.
+    /// User colour for switches, the selected row, pins and links.
     pub secondary_color: Option<String>,
     /// Corner shape of the window, buttons and cards (Settings → Appearance).
     pub corner_style: theme::CornerStyle,
@@ -99,6 +99,12 @@ pub struct Settings {
     /// Custom data directory path. None = default (%APPDATA%\CopyThat).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_dir: Option<String>,
+    /// Copies that look like a one-time code, card number, key or password
+    /// are deleted this many minutes after they are copied. 0 = never.
+    pub clear_sensitive_minutes: u32,
+    /// Apps whose copies are never saved, by name as the system reports it
+    /// (matched without regard to case).
+    pub ignored_apps: Vec<String>,
 }
 
 impl Default for Settings {
@@ -121,8 +127,33 @@ impl Default for Settings {
             reduce_motion: None,
             language: LANGUAGE_AUTO.to_string(),
             data_dir: None,
+            clear_sensitive_minutes: DEFAULT_CLEAR_SENSITIVE_MINUTES,
+            ignored_apps: Vec::new(),
         }
     }
+}
+
+/// Minutes before a copy that looks sensitive is deleted, by default.
+pub const DEFAULT_CLEAR_SENSITIVE_MINUTES: u32 = 5;
+/// The longest wait that can be picked, in minutes.
+pub const MAX_CLEAR_SENSITIVE_MINUTES: u32 = 60;
+
+/// True when `app` (as the system names it) is on the `ignored` list:
+/// the same name in any case, or the name followed by a version or
+/// edition ("1Password" matches "1Password 7").
+pub fn app_is_ignored(ignored: &[String], app: &str) -> bool {
+    let app = app.trim().to_lowercase();
+    let app = app.strip_suffix(".exe").unwrap_or(&app);
+    !app.is_empty()
+        && ignored.iter().any(|name| {
+            let name = name.trim().to_lowercase();
+            let name = name.strip_suffix(".exe").unwrap_or(&name);
+            !name.is_empty()
+                && (app == name
+                    || app
+                        .strip_prefix(name)
+                        .is_some_and(|rest| rest.starts_with(' ')))
+        })
 }
 
 /// 0 stays 0 (unlimited); anything else is clamped to 20..=1000.
@@ -170,6 +201,17 @@ impl Settings {
         if self.resume_capture_mode == CaptureMode::Paused {
             self.resume_capture_mode = CaptureMode::Always;
         }
+        self.clear_sensitive_minutes = self
+            .clear_sensitive_minutes
+            .min(MAX_CLEAR_SENSITIVE_MINUTES);
+        let mut apps: Vec<String> = Vec::new();
+        for app in self.ignored_apps.drain(..) {
+            let app = app.trim().to_string();
+            if !app.is_empty() && !apps.iter().any(|a| a.eq_ignore_ascii_case(&app)) {
+                apps.push(app);
+            }
+        }
+        self.ignored_apps = apps;
     }
 
     /// The user colours, parsed (None = design default).
@@ -245,6 +287,10 @@ pub enum SettingsAction {
     SetDataDir(Option<String>),
     /// Delete a file from the images directory by name.
     DeleteStorageFile(String),
+    /// 0 = keep copies that look sensitive like any other.
+    SetClearSensitiveMinutes(u32),
+    /// The apps whose copies are never saved.
+    SetIgnoredApps(Vec<String>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -311,6 +357,10 @@ pub struct SettingsPanel {
     /// The last notes export's result.
     pub notes_status: Option<Result<String, String>>,
     preview: Option<StoragePreview>,
+    /// The app name typed into "Ignore apps", not yet added.
+    pub ignore_input: String,
+    /// The page on screen and when it appeared, for its fade.
+    page_shown: Option<(SettingsPage, f64)>,
 }
 
 /// Text files larger than this are cut off in the preview; egui re-lays out
@@ -381,6 +431,23 @@ pub struct PanelData<'a> {
     pub large_files: Option<Vec<crate::store::StorageFileInfo>>,
     /// The store's images folder; previews read from here.
     pub images_dir: &'a std::path::Path,
+    /// Apps that copies in history came from, newest first, for the
+    /// "Ignore apps" suggestions. Only set on the Capture page.
+    pub recent_apps: Vec<String>,
+}
+
+/// The choices for "Clear sensitive copies", in minutes (0 = off).
+const CLEAR_SENSITIVE_CHOICES: [u32; 5] = [0, 1, 5, 15, 60];
+
+/// Labels for [`CLEAR_SENSITIVE_CHOICES`] (translated at runtime).
+fn clear_sensitive_labels() -> [String; 5] {
+    [
+        t("Off").to_string(),
+        tf("{0} min", &[&1]),
+        tf("{0} min", &[&5]),
+        tf("{0} min", &[&15]),
+        t("1 hour").to_string(),
+    ]
 }
 
 /// Segmented-control labels for Capture Mode (translated at runtime).
@@ -423,15 +490,25 @@ impl SettingsPanel {
                     // Explicitly vertical: the surrounding row is horizontal.
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 4.0;
-                        for page in SettingsPage::ALL {
-                            if sidebar_item(ui, page.label(), self.page == page) {
-                                self.page = page;
-                            }
+                        if let Some(page) = sidebar(ui, self.page) {
+                            self.page = page;
                         }
                     });
                 });
             // ---- content
+            // A newly picked page fades in and rises into place while the
+            // side menu's pill slides; the first page shown when Settings
+            // opens comes with the screen's own fade instead.
+            let now = ui.input(|i| i.time);
+            let since = match self.page_shown {
+                Some((page, at)) if page == self.page => at,
+                Some(_) => now,
+                None => f64::NEG_INFINITY,
+            };
+            self.page_shown = Some((self.page, since));
+            let e = theme::settle_since(ui.ctx(), since);
             ui.vertical(|ui| {
+                ui.multiply_opacity(theme::fade_in(e));
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .max_height(height)
@@ -440,7 +517,7 @@ impl SettingsPanel {
                         // right-aligned buttons and full-width controls clear
                         // of it (and of the window's rounded edge).
                         ui.set_max_width(ui.available_width() - 14.0);
-                        ui.add_space(4.0);
+                        ui.add_space(4.0 + theme::travel(6.0, e));
                         match self.page {
                             SettingsPage::General => self.general(ui, data, &mut actions),
                             SettingsPage::Capture => self.capture(ui, data, &mut actions),
@@ -553,7 +630,7 @@ impl SettingsPanel {
                                 ui.add(
                                     egui::Label::new(
                                         egui::RichText::new(name)
-                                            .font(theme::regular(13.0))
+                                            .font(theme::regular(theme::size::CALLOUT))
                                             .color(c.text),
                                     )
                                     .selectable(false),
@@ -584,7 +661,7 @@ impl SettingsPanel {
                                         ui.add(
                                             egui::Label::new(
                                                 egui::RichText::new(format!("{pct:.0}%"))
-                                                    .font(theme::regular(12.0))
+                                                    .font(theme::regular(theme::size::SECONDARY))
                                                     .color(c.text_muted),
                                             )
                                             .selectable(false),
@@ -796,6 +873,104 @@ impl SettingsPanel {
         ) {
             out.push(SettingsAction::SetAutoPaste(auto_paste));
         }
+
+        ui.add_space(6.0);
+        theme::hairline(ui);
+        ui.add_space(6.0);
+        clear_sensitive_control(ui, s, out);
+
+        ui.add_space(6.0);
+        theme::hairline(ui);
+        ui.add_space(6.0);
+        self.ignored_apps(ui, d, out);
+    }
+
+    /// "Ignore apps": the list, a field to add a name, and suggestions taken
+    /// from the apps that copies in history came from.
+    fn ignored_apps(
+        &mut self,
+        ui: &mut egui::Ui,
+        d: &PanelData<'_>,
+        out: &mut Vec<SettingsAction>,
+    ) {
+        let s = d.settings;
+        theme::section_title(ui, t("Ignore Apps"));
+        theme::muted(ui, t("Copies made in these apps are never saved."));
+        ui.add_space(4.0);
+
+        let mut remove = None;
+        if s.ignored_apps.is_empty() {
+            theme::muted(ui, t("No apps yet."));
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                for (i, name) in s.ignored_apps.iter().enumerate() {
+                    if crate::popup_ui::label_chip(ui, &format!("{name}  ×"), false, true) {
+                        remove = Some(i);
+                    }
+                }
+            });
+        }
+        if let Some(i) = remove {
+            let mut apps = s.ignored_apps.clone();
+            apps.remove(i);
+            out.push(SettingsAction::SetIgnoredApps(apps));
+        }
+
+        ui.add_space(6.0);
+        let row_w = ui.available_width();
+        let mut add = None;
+        ui.horizontal(|ui| {
+            let field_w = row_w - 80.0 - 8.0;
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut self.ignore_input)
+                    .desired_width(field_w)
+                    .margin(egui::Margin::symmetric(8, 7))
+                    .hint_text(t("App name, like 1Password")),
+            );
+            let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let button = theme::primary_button(t("Add")).min_size(egui::vec2(72.0, 34.0));
+            if ui
+                .add_enabled(!self.ignore_input.trim().is_empty(), button)
+                .clicked()
+                || enter
+            {
+                add = Some(self.ignore_input.trim().to_string());
+            }
+        });
+
+        let suggestions: Vec<&String> = d
+            .recent_apps
+            .iter()
+            .filter(|a| !app_is_ignored(&s.ignored_apps, a))
+            .take(6)
+            .collect();
+        if !suggestions.is_empty() {
+            ui.add_space(6.0);
+            theme::muted(ui, t("Recently copied from:"));
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                for app in suggestions {
+                    if crate::popup_ui::label_chip(ui, &format!("+ {app}"), false, true) {
+                        add = Some(app.clone());
+                    }
+                }
+            });
+        }
+        if cfg!(target_os = "linux") {
+            ui.add_space(4.0);
+            theme::muted(ui, t("On Linux this works on X11, not Wayland."));
+        }
+
+        if let Some(name) = add.filter(|n| !n.is_empty()) {
+            self.ignore_input.clear();
+            if !app_is_ignored(&s.ignored_apps, &name) {
+                let mut apps = s.ignored_apps.clone();
+                apps.push(name);
+                out.push(SettingsAction::SetIgnoredApps(apps));
+            }
+        }
     }
 
     fn storage(&mut self, ui: &mut egui::Ui, d: &PanelData<'_>, out: &mut Vec<SettingsAction>) {
@@ -830,7 +1005,7 @@ impl SettingsPanel {
                                 "Disk usage: {0}",
                                 &[&crate::store::format_bytes(usage)],
                             ))
-                            .font(theme::semibold(12.5))
+                            .font(theme::semibold(theme::size::SECONDARY))
                             .color(c.accent_text),
                         )
                         .selectable(false),
@@ -873,7 +1048,7 @@ impl SettingsPanel {
                                 ui.add(
                                     egui::Label::new(
                                         egui::RichText::new(name)
-                                            .font(theme::regular(12.0))
+                                            .font(theme::regular(theme::size::SECONDARY))
                                             .color(c.text),
                                     )
                                     .selectable(false),
@@ -881,7 +1056,7 @@ impl SettingsPanel {
                                 ui.add(
                                     egui::Label::new(
                                         egui::RichText::new(format!("{dims}{size}"))
-                                            .font(theme::regular(11.0))
+                                            .font(theme::regular(theme::size::CAPTION))
                                             .color(c.text_muted),
                                     )
                                     .selectable(false),
@@ -1065,7 +1240,7 @@ impl SettingsPanel {
             ui,
             "secondary",
             t("Secondary color"),
-            t("Switches, the selection bar, pins and links"),
+            t("Switches, the selected row, pins and links"),
             secondary,
             base.accent,
             &SECONDARY_PRESETS,
@@ -1133,7 +1308,7 @@ impl SettingsPanel {
         if s.reduce_motion.is_some() {
             let follow = ui.link(
                 egui::RichText::new(t("Follow system setting"))
-                    .font(theme::regular(12.5))
+                    .font(theme::regular(theme::size::SECONDARY))
                     .color(theme::p().accent_text)
                     .underline(),
             );
@@ -1347,40 +1522,92 @@ fn swatch(
     resp.clicked()
 }
 
-fn sidebar_item(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
+/// The Settings side menu: one row per page, with a pill behind the current
+/// page that slides to a newly picked one. Returns the clicked page, if any.
+fn sidebar(ui: &mut egui::Ui, current: SettingsPage) -> Option<SettingsPage> {
     let c = theme::p();
-    let fill = if selected {
-        c.surface
-    } else if resp.hovered() {
-        c.card_hover
-    } else {
-        egui::Color32::TRANSPARENT
-    };
-    ui.painter()
-        .rect_filled(rect, egui::CornerRadius::same(theme::panel_radius()), fill);
-    if selected {
-        ui.painter().rect_stroke(
-            rect,
-            egui::CornerRadius::same(theme::panel_radius()),
-            egui::Stroke::new(1.0, c.border),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let font = if selected {
-        theme::semibold(14.0)
-    } else {
-        theme::regular(14.0)
-    };
-    ui.painter().text(
-        egui::pos2(rect.left() + 10.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        font,
-        c.text,
+    let radius = egui::CornerRadius::same(theme::panel_radius());
+    let rows: Vec<(egui::Rect, egui::Response)> = SettingsPage::ALL
+        .iter()
+        .map(|_| {
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click())
+        })
+        .collect();
+    let selected = SettingsPage::ALL
+        .iter()
+        .position(|p| *p == current)
+        .unwrap_or(0);
+    let at = theme::slide_position(
+        ui.ctx(),
+        egui::Id::unique("copythat-settings-pill"),
+        selected,
     );
-    resp.clicked()
+    // The pill sits between two rows while it slides.
+    let lo = (at.floor() as usize).min(rows.len() - 1);
+    let hi = (lo + 1).min(rows.len() - 1);
+    let f = at - lo as f32;
+    let pill = egui::Rect::from_min_max(
+        rows[lo].0.min.lerp(rows[hi].0.min, f),
+        rows[lo].0.max.lerp(rows[hi].0.max, f),
+    );
+    let painter = ui.painter();
+    for (i, (rect, resp)) in rows.iter().enumerate() {
+        if i != selected && resp.hovered() {
+            painter.rect_filled(*rect, radius, c.card_hover);
+        }
+    }
+    painter.rect_filled(pill, radius, c.surface);
+    painter.rect_stroke(
+        pill,
+        radius,
+        egui::Stroke::new(1.0, c.border),
+        egui::StrokeKind::Inside,
+    );
+    let mut clicked = None;
+    for (i, (page, (rect, resp))) in SettingsPage::ALL.iter().zip(rows).enumerate() {
+        let font = if i == selected {
+            theme::semibold(theme::size::BODY)
+        } else {
+            theme::regular(theme::size::BODY)
+        };
+        painter.text(
+            egui::pos2(rect.left() + 10.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            page.label(),
+            font,
+            c.text,
+        );
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if resp.clicked() && i != selected {
+            clicked = Some(*page);
+        }
+    }
+    clicked
+}
+
+/// "Clear sensitive copies": how long a copy that looks like a code, card
+/// number, key or password stays in history.
+fn clear_sensitive_control(ui: &mut egui::Ui, s: &Settings, out: &mut Vec<SettingsAction>) {
+    theme::section_title(ui, t("Clear Sensitive Copies"));
+    let labels = clear_sensitive_labels();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let idx = CLEAR_SENSITIVE_CHOICES
+        .iter()
+        .position(|m| *m >= s.clear_sensitive_minutes)
+        .unwrap_or(CLEAR_SENSITIVE_CHOICES.len() - 1);
+    if let Some(i) = theme::segmented(ui, "clear_sensitive", &labels, idx) {
+        out.push(SettingsAction::SetClearSensitiveMinutes(
+            CLEAR_SENSITIVE_CHOICES[i],
+        ));
+    }
+    theme::muted(
+        ui,
+        if s.clear_sensitive_minutes == 0 {
+            t("Codes, card numbers, keys and passwords are kept like any other copy.").to_string()
+        } else {
+            t("Copies that look like a one-time code, card number, key or password are deleted after this time. Pin one to keep it.").to_string()
+        },
+    );
 }
 
 fn capture_mode_control(ui: &mut egui::Ui, s: &Settings, out: &mut Vec<SettingsAction>) {
@@ -1498,7 +1725,7 @@ fn folder_link(
         ui.spacing_mut().item_spacing.x = 0.0;
         let muted = |s: &str| {
             egui::RichText::new(s)
-                .font(theme::regular(12.5))
+                .font(theme::regular(theme::size::SECONDARY))
                 .color(c.text_muted)
         };
         if !before.is_empty() {
@@ -1507,7 +1734,7 @@ fn folder_link(
         let link = ui
             .link(
                 egui::RichText::new(dir.to_string_lossy())
-                    .font(theme::regular(12.5))
+                    .font(theme::regular(theme::size::SECONDARY))
                     .color(c.accent_text)
                     .underline(),
             )
@@ -1556,5 +1783,35 @@ mod tests {
         s.sanitize();
         assert_eq!(s.hotkey, DEFAULT_HOTKEY);
         assert_eq!(s.max_entries, MIN_MAX_ENTRIES);
+    }
+
+    #[test]
+    fn ignored_apps_match_by_name() {
+        let list = vec![
+            "1Password".to_string(),
+            "KeePassXC".to_string(),
+            "chrome.exe".to_string(),
+        ];
+        assert!(app_is_ignored(&list, "1password"));
+        assert!(app_is_ignored(&list, "1Password 7"));
+        assert!(app_is_ignored(&list, "keepassxc"));
+        assert!(app_is_ignored(&list, "chrome"));
+        assert!(app_is_ignored(&list, "Chrome.EXE"));
+        assert!(!app_is_ignored(&list, "1Password7"));
+        assert!(!app_is_ignored(&list, "KeePass"));
+        assert!(!app_is_ignored(&list, ""));
+        assert!(!app_is_ignored(&[], "chrome"));
+
+        let mut s = Settings {
+            ignored_apps: vec![" Slack ".into(), "slack".into(), "".into(), "Notes".into()],
+            clear_sensitive_minutes: 500,
+            ..Settings::default()
+        };
+        s.sanitize();
+        assert_eq!(s.ignored_apps, ["Slack", "Notes"]);
+        assert_eq!(s.clear_sensitive_minutes, MAX_CLEAR_SENSITIVE_MINUTES);
+        let old: Settings = serde_json::from_str(r#"{"hotkey":"Ctrl+Shift+V"}"#).unwrap();
+        assert_eq!(old.clear_sensitive_minutes, DEFAULT_CLEAR_SENSITIVE_MINUTES);
+        assert!(old.ignored_apps.is_empty());
     }
 }

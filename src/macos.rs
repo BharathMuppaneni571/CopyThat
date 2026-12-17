@@ -44,6 +44,18 @@ pub fn clipboard_is_marked_sensitive() -> bool {
     })
 }
 
+/// The frontmost app's name as macOS shows it (for example "Safari" or
+/// "1Password"). None when it is our own app.
+pub fn foreground_app_name() -> Option<String> {
+    let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    if app.processIdentifier() as u32 == std::process::id() {
+        return None;
+    }
+    app.localizedName()
+        .map(|n| n.to_string())
+        .filter(|n| !n.is_empty())
+}
+
 // ---------------------------------------------------------------- windows
 
 /// The frontmost app other than ourselves, by process id.
