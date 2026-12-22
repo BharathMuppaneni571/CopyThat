@@ -33,6 +33,11 @@ pub fn clipboard_sequence_number() -> u32 {
     NSPasteboard::generalPasteboard().changeCount() as u32
 }
 
+/// Only asked when there is no sequence number (see `linux.rs`).
+pub fn clipboard_may_have_changed() -> bool {
+    true
+}
+
 /// Password managers mark secrets with the nspasteboard.org conventions.
 pub fn clipboard_is_marked_sensitive() -> bool {
     let Some(types) = NSPasteboard::generalPasteboard().types() else {

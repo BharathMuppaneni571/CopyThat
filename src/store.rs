@@ -792,16 +792,19 @@ impl Store {
     /// missing, e.g. a custom data folder on a drive that is not connected,
     /// so history survives until the folder is back. Returns the count.
     pub fn remove_missing_images(&mut self) -> usize {
-        if !self.images_dir.is_dir() {
+        // One folder listing instead of a lookup per image: this runs each
+        // time the popup opens. An unreadable folder removes nothing.
+        let Ok(present) = fs::read_dir(&self.images_dir).and_then(|dir| {
+            dir.map(|f| f.map(|f| f.file_name()))
+                .collect::<io::Result<HashSet<_>>>()
+        }) else {
             return 0;
-        }
-        let dir = self.images_dir.clone();
+        };
         let (keep, removed): (Vec<Entry>, Vec<Entry>) = self.entries.drain(..).partition(|e| {
             e.kind != EntryKind::Image
                 || e.image_file
                     .as_deref()
-                    .and_then(|f| images::image_path(&dir, f))
-                    .is_some_and(|p| p.is_file())
+                    .is_some_and(|f| present.contains(std::ffi::OsStr::new(f)))
         });
         self.entries = keep;
         if !removed.is_empty() {

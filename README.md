@@ -42,7 +42,7 @@ All versions and release notes are on the [Releases page](https://github.com/Bha
 - **Quick notes.** Press `Ctrl+Shift+N` anywhere, type, press `Esc`: the note is saved.
 - **Reminders and timers.** Click the bell on a note to be reminded in 10 minutes, an hour, tomorrow morning, or after any number of minutes.
 - **You decide what is saved.** Record every copy, only what you save with `Ctrl+Shift+C`, or pause.
-- **Image history.** Copied pictures get thumbnails. Open any stored file in a zoomable viewer from Settings → Storage.
+- **Image history.** Copied pictures get thumbnails. Open one in a zoomable viewer from its row, or any stored file from Settings → Storage.
 - **Storage limits.** Cap history by entries and disk space; oldest unpinned entries go first.
 - **Looks native.** Follows your light/dark mode, with your own accent colours.
 - **16 languages.** English, Español, Français, Deutsch, Português, Italiano, 日本語, 简体中文, हिन्दी, বাংলা, ગુજરાતી, ಕನ್ನಡ, മലയാളം, मराठी, தமிழ், తెలుగు.

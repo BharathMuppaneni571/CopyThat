@@ -374,7 +374,8 @@ enum PreviewBody {
     Text(String),
 }
 
-/// A storage file opened full-window from the Storage page.
+/// A storage file opened full-window from the Storage page, or an image from
+/// its row in the list.
 struct StoragePreview {
     name: String,
     info: String,
@@ -537,7 +538,7 @@ impl SettingsPanel {
         self.preview.is_some()
     }
 
-    fn open_preview(
+    pub fn open_preview(
         &mut self,
         ctx: &egui::Context,
         f: &crate::store::StorageFileInfo,
@@ -589,7 +590,7 @@ impl SettingsPanel {
 
     /// Separate OS window: zoomable image or read-only text, with Delete/Close.
     /// It stays on top because the popup it opens from is always on top.
-    fn preview_window(&mut self, ctx: &egui::Context, out: &mut Vec<SettingsAction>) {
+    pub fn preview_window(&mut self, ctx: &egui::Context, out: &mut Vec<SettingsAction>) {
         let Some(p) = &mut self.preview else {
             return;
         };

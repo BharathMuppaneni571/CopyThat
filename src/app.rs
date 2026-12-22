@@ -721,6 +721,22 @@ impl CopyThatApp {
             UiAction::Delete(id) => {
                 self.store.remove(id);
             }
+            UiAction::PreviewImage(id) => {
+                if let Some(e) = self.store.get(id)
+                    && let Some(name) = e.image_file.clone()
+                {
+                    let file = crate::store::StorageFileInfo {
+                        name,
+                        bytes: e.image_bytes.unwrap_or(0),
+                        dimensions: e.image_size,
+                        modified: None,
+                    };
+                    self.ui
+                        .settings_panel
+                        .open_preview(ctx, &file, self.store.images_dir());
+                    ctx.request_repaint();
+                }
+            }
             UiAction::EditEntry(id) => {
                 if let Some(entry) = self.store.get(id) {
                     self.ui.editor = entry.text.clone();
@@ -1725,7 +1741,7 @@ impl eframe::App for CopyThatApp {
         self.preview_was_open = preview_open;
 
         // Auto-close on focus loss, but only after we actually had focus.
-        // The storage preview is its own window, so focus moving there is fine.
+        // The image preview is its own window, so focus moving there is fine.
         match ctx.input(|i| i.viewport().focused) {
             Some(true) => self.seen_focus = true,
             Some(false)

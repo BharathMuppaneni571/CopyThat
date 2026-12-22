@@ -68,6 +68,11 @@ pub fn clipboard_sequence_number() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
 }
 
+/// Only asked when there is no sequence number (see `linux.rs`).
+pub fn clipboard_may_have_changed() -> bool {
+    true
+}
+
 /// True if the current clipboard content carries the
 /// "ExcludeClipboardContentFromMonitorProcessing" format, which password
 /// managers and other apps set to ask monitors not to record it.

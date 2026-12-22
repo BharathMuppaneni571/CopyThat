@@ -1,6 +1,6 @@
 [package]
 name = "copythat"
-version = "0.0.10"
+version = "0.0.11"
 edition = "2024"
 # `cargo run` starts CopyThat; `copythat-note-editor` is the Linux editor.
 default-run = "copythat"
@@ -42,6 +42,8 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Da
 [target.'cfg(target_os = "linux")'.dependencies]
 # StatusNotifierItem over D-Bus on its own thread; no GTK event loop needed.
 tray-icon = { version = "0.27.0", default-features = false, features = ["ksni"] }
+# Already in the tree through winit and arboard; used for clipboard events.
+x11rb = { version = "0.13.2", features = ["xfixes"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Already in the tree through winit; used for focus, pasteboard and locale.

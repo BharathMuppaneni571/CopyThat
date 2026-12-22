@@ -428,6 +428,8 @@ pub enum UiAction {
     TogglePin(Uuid),
     /// Already confirmed when the entry is pinned.
     Delete(Uuid),
+    /// Open this image entry in the zoomable preview window.
+    PreviewImage(Uuid),
     /// Open the editor pre-filled with this text entry for editing.
     EditEntry(Uuid),
     /// Save an edited entry (from the editor opened by `EditEntry`).
@@ -830,11 +832,15 @@ impl PopupUi {
     pub fn show(&mut self, ui: &mut egui::Ui, data: &PopupData<'_>) -> Vec<UiAction> {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
-        // The preview window is drawn by the Storage page; leaving the page
-        // any way (header buttons, tray, editing) closes it.
-        if !(self.view == View::Settings
-            && self.settings_panel.page == crate::settings::SettingsPage::Storage)
-        {
+        // The preview window is drawn by the list and the Storage page;
+        // leaving either any way (header buttons, tray, editing) closes it.
+        let same_view = self.view_shown.is_some_and(|(v, _)| v == self.view);
+        let draws_preview = match self.view {
+            View::List => true,
+            View::Settings => self.settings_panel.page == crate::settings::SettingsPage::Storage,
+            _ => false,
+        };
+        if !(same_view && draws_preview) {
             self.settings_panel.close_preview();
         }
         self.refresh_cache(data.store, data.notes);
@@ -915,6 +921,7 @@ impl PopupUi {
             self.reminder_menu_ui(&ctx, &mut actions);
             self.label_menu_ui(&ctx, data, &mut actions);
             self.paste_menu_ui(&ctx, data, &mut actions);
+            self.image_preview(&ctx, data);
         } else {
             self.reminder_menu = None;
             self.label_menu = None;
@@ -923,6 +930,24 @@ impl PopupUi {
         self.about.show(&ctx);
         actions.append(&mut self.finished_removals);
         actions
+    }
+
+    /// The preview window of an image opened from its row. Its Delete can be
+    /// undone, like the row's own.
+    fn image_preview(&mut self, ctx: &egui::Context, data: &PopupData<'_>) {
+        let mut actions = Vec::new();
+        self.settings_panel.preview_window(ctx, &mut actions);
+        for a in actions {
+            if let SettingsAction::DeleteStorageFile(name) = a
+                && let Some(e) = data
+                    .store
+                    .entries
+                    .iter()
+                    .find(|e| e.image_file.as_deref() == Some(&name))
+            {
+                self.start_removal(PendingDelete::Entry(e.id), row_title(e));
+            }
+        }
     }
 
     /// Delete an entry or note the undoable way: hide it now, show the Undo
@@ -2587,21 +2612,12 @@ impl PopupUi {
                     );
 
                     // Content above the sub-label: text (2 lines) or thumbnail.
-                    let (title_g, thumb) = match entry.kind {
-                        EntryKind::Text => (Some(title_galley(ui, entry, text_w)), None),
-                        EntryKind::Image => {
-                            let tex = entry
-                                .image_file
-                                .as_deref()
-                                .and_then(|f| self.thumb(ui.ctx(), &images_dir, f));
-                            (None, tex)
-                        }
-                    };
-                    let content_h = match (&title_g, &thumb) {
-                        (Some(g), _) => g.size().y,
-                        (None, Some(t)) => thumb_size(t).y,
-                        (None, None) => 20.0,
-                    };
+                    // The thumbnail's space comes from the image's recorded
+                    // size, so its file is only loaded once the row is seen.
+                    let title_g =
+                        (entry.kind == EntryKind::Text).then(|| title_galley(ui, entry, text_w));
+                    let thumb_sz = thumb_size(entry.image_size.unwrap_or([20, 20]));
+                    let content_h = title_g.as_ref().map_or(thumb_sz.y, |g| g.size().y);
                     let h = PAD_Y + content_h + 4.0 + sub_g.size().y + PAD_Y;
                     let (rect, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
                     if row < 9 {
@@ -2613,6 +2629,10 @@ impl PopupUi {
                     let mut btn_rects: Vec<(egui::Rect, UiAction)> = Vec::new();
 
                     if ui.is_rect_visible(rect) {
+                        let thumb = entry
+                            .image_file
+                            .as_deref()
+                            .and_then(|f| self.thumb(ui.ctx(), &images_dir, f));
                         let p = ui.painter();
                         let bg = row_fill(selected || marked, resp.hovered());
                         paint_row_bg(p, rect, bg);
@@ -2625,7 +2645,7 @@ impl PopupUi {
                         if let Some(g) = &title_g {
                             p.galley(pos2(tx, y0), g.clone(), c.text);
                         } else if let Some(tex) = &thumb {
-                            let r = egui::Rect::from_min_size(pos2(tx, y0), thumb_size(tex));
+                            let r = egui::Rect::from_min_size(pos2(tx, y0), thumb_sz);
                             p.image(
                                 tex.id(),
                                 r,
@@ -2684,9 +2704,8 @@ impl PopupUi {
                             let btn_gap = 4.0;
                             let cy = rect.center().y;
                             let is_text = entry.kind == EntryKind::Text;
-                            let btn_count: f32 = if is_text { 3.0 } else { 2.0 };
 
-                            paint_button_pill(p, rect, bg, btn_count as usize, btn_sz, btn_gap);
+                            paint_button_pill(p, rect, bg, 3, btn_sz, btn_gap);
 
                             let pointer = ui.input(|i| i.pointer.hover_pos());
                             let mut bx = rect.right() - PAD_X;
@@ -2701,17 +2720,20 @@ impl PopupUi {
                             btn_rects.push((del_r, UiAction::Delete(entry.id)));
                             bx -= btn_gap;
 
-                            // Edit (text only)
+                            // Edit (text) or Preview (image)
+                            bx -= btn_sz;
+                            let mid_r = egui::Rect::from_center_size(
+                                pos2(bx + btn_sz / 2.0, cy),
+                                vec2(btn_sz, btn_sz),
+                            );
                             if is_text {
-                                bx -= btn_sz;
-                                let edit_r = egui::Rect::from_center_size(
-                                    pos2(bx + btn_sz / 2.0, cy),
-                                    vec2(btn_sz, btn_sz),
-                                );
-                                paint_row_button(ui, edit_r, theme::icon_edit, pointer, t("Edit"));
-                                btn_rects.push((edit_r, UiAction::EditEntry(entry.id)));
-                                bx -= btn_gap;
+                                paint_row_button(ui, mid_r, theme::icon_edit, pointer, t("Edit"));
+                                btn_rects.push((mid_r, UiAction::EditEntry(entry.id)));
+                            } else {
+                                paint_row_button(ui, mid_r, theme::icon_eye, pointer, t("Preview"));
+                                btn_rects.push((mid_r, UiAction::PreviewImage(entry.id)));
                             }
+                            bx -= btn_gap;
 
                             // Pin / Unpin
                             bx -= btn_sz;
@@ -3674,9 +3696,10 @@ fn title_galley(ui: &egui::Ui, entry: &Entry, width: f32) -> Arc<Galley> {
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
-/// Displayed thumbnail size: fit in THUMB_MAX_W × THUMB_MAX_H.
-fn thumb_size(tex: &egui::TextureHandle) -> egui::Vec2 {
-    let s = tex.size_vec2();
+/// Displayed thumbnail size of a `[width, height]` image: fit in
+/// THUMB_MAX_W × THUMB_MAX_H.
+fn thumb_size([w, h]: [u32; 2]) -> egui::Vec2 {
+    let s = vec2(w as f32, h as f32);
     let scale = (THUMB_MAX_H / s.y).min(THUMB_MAX_W / s.x).min(1.0);
     s * scale
 }
@@ -3987,6 +4010,16 @@ mod tests {
             "today: code: x "
         );
         assert_eq!(toggle_filter_word("today:", "today:", false), "");
+    }
+
+    /// Rows are sized from the image, before its thumbnail is loaded.
+    #[test]
+    fn thumb_space_fits_the_thumbnail() {
+        for (w, h) in [(640, 360), (1200, 100), (30, 20), (10, 300)] {
+            let thumb = images::make_thumbnail(&image::RgbaImage::new(w, h));
+            let off = thumb_size([w, h]) - thumb_size([thumb.width(), thumb.height()]);
+            assert!(off.abs().max_elem() < 1.0, "{w}x{h}: off by {off:?}");
+        }
     }
 
     #[test]

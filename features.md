@@ -198,6 +198,7 @@ more disk than text, so capturing them is opt-in.
 | F16.7 | Each copy keeps the app it came from: Windows program name (chrome, 1Password), macOS app name, Linux X11 window class (none on Wayland). Shown as "from …" on the row | — | — | done (`platform::foreground_app_name`, `Entry::source_app`; tests `sub_labels`, `reads_wm_class`) | win32.rs, macos.rs, linux.rs, store.rs, popup_ui.rs |
 | F16.8 | Hover preview card: shown only when the row cuts the text off; fits the kind (link: site and path; code: monospace with line numbers, no wrap; note: colour, title, labels, reminder chip, text; text: wrapped); header with source app and time, footer with character and line counts. Grows from 97% at the row edge (skipped with reduced motion) | — | — | done (`preview_card.rs`; `popup_ui.rs::hover_preview`, `card_frame`; tests `kinds`, `links_split_into_site_and_path`, `stats_count_characters_and_lines`) | preview_card.rs, popup_ui.rs |
 | F16.9 | Quick Look: Ctrl+Y (⌘Y) shows the selected text copy or note in a large card over the list; follows the selection; Esc, Ctrl+Y or a click outside closes | — | — | done (`popup_ui.rs::quick_look`, `selected_card_id`) | popup_ui.rs |
+| F16.10 | Preview button (eye) next to Pin on image rows: opens the image in the zoomable window of the Storage page; Delete there can be undone, like the row's own | — | — | done (`popup_ui.rs::image_preview`, `UiAction::PreviewImage`, `settings.rs::preview_window`) | popup_ui.rs, app.rs, settings.rs |
 
 ## Verification status
 

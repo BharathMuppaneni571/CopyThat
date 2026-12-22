@@ -218,9 +218,14 @@ fn watch_loop(
         };
 
         // Cheap change detection; only open the clipboard when needed.
-        // A sequence number of 0 means "unknown", so treat it as changed.
+        // A sequence number of 0 means "unknown": ask for a hint instead,
+        // once a first read has primed `last_content`.
         let seq = win32::clipboard_sequence_number();
-        let changed = seq == 0 || seq != last_seq;
+        let changed = if seq == 0 {
+            last_content.is_none() || win32::clipboard_may_have_changed()
+        } else {
+            seq != last_seq
+        };
         let mode = shared.mode();
         if !manual && (!changed || mode != CaptureMode::Always) {
             last_seq = seq; // changes made while not capturing stay unrecorded

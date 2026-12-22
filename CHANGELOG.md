@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.0.11 — Image preview button and a faster popup
+
+Added
+- A Preview button (eye) next to Pin on image rows. It opens the image in
+  the zoomable window that Settings → Storage uses.
+
+Faster
+- The popup opens faster with many images: a thumbnail loads only when its
+  row is seen, and checking for deleted image files reads the folder once.
+- Linux (X11): an image on the clipboard is no longer read and decoded
+  twice a second; CopyThat waits for the X server to report a new copy.
+
 ## v0.0.10 — Search filters, quick paste, Quick Look and a softer look
 
 Added

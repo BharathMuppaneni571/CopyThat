@@ -7,6 +7,14 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use x11rb::connection::Connection as _;
+use x11rb::protocol::Event;
+use x11rb::protocol::xfixes::{ConnectionExt as _, SelectionEventMask};
+use x11rb::protocol::xproto::ConnectionExt as _;
+use x11rb::rust_connection::RustConnection;
 
 // ---------------------------------------------------------------- window handle
 
@@ -24,10 +32,79 @@ impl WindowHandle {
 // ---------------------------------------------------------------- clipboard
 
 /// Clipboard sequence number.  Linux has no global counter, so we always
-/// return 0 which makes the watcher treat every poll as "possibly changed"
-/// and fall through to the arboard read (cheap).
+/// return 0 and the watcher compares contents, after asking
+/// [`clipboard_may_have_changed`] whether reading them is worth it.
 pub fn clipboard_sequence_number() -> u32 {
     0
+}
+
+/// After a new copy, keep reading this long: the app that made it may not
+/// answer the first read, and arboard waits 4 s before giving up on one.
+const SETTLE: Duration = Duration::from_secs(10);
+
+/// Told by the X server each time an app takes over the clipboard.
+struct SelectionWatch {
+    conn: RustConnection,
+    changed_at: Instant,
+}
+
+impl SelectionWatch {
+    fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        let (conn, screen) = x11rb::connect(None)?;
+        conn.xfixes_query_version(5, 0)?.reply()?;
+        let clipboard = conn.intern_atom(false, b"CLIPBOARD")?.reply()?.atom;
+        let root = conn.setup().roots[screen].root;
+        conn.xfixes_select_selection_input(
+            root,
+            clipboard,
+            SelectionEventMask::SET_SELECTION_OWNER,
+        )?
+        .check()?;
+        Ok(Self {
+            conn,
+            changed_at: Instant::now(),
+        })
+    }
+
+    fn recently_changed(&mut self) -> Result<bool, Box<dyn std::error::Error>> {
+        // A round trip, so every event sent before it has arrived.
+        self.conn.get_input_focus()?.reply()?;
+        while let Some(event) = self.conn.poll_for_event()? {
+            if matches!(event, Event::XfixesSelectionNotify(_)) {
+                self.changed_at = Instant::now();
+            }
+        }
+        Ok(self.changed_at.elapsed() < SETTLE)
+    }
+}
+
+/// Whether the clipboard may hold something new. Reading it on every poll is
+/// costly: an image is sent over and decoded each time. Always true when
+/// there are no X11 events, and on Wayland, where arboard may read the
+/// Wayland clipboard and X11 events could miss a copy.
+pub fn clipboard_may_have_changed() -> bool {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return true;
+    }
+    static WATCH: LazyLock<Mutex<Option<SelectionWatch>>> = LazyLock::new(|| {
+        Mutex::new(
+            SelectionWatch::new()
+                .inspect_err(|e| tracing::warn!("no clipboard change events: {e}"))
+                .ok(),
+        )
+    });
+    let Ok(mut watch) = WATCH.lock() else {
+        return true;
+    };
+    match watch.as_mut().map(SelectionWatch::recently_changed) {
+        Some(Ok(changed)) => changed,
+        Some(Err(e)) => {
+            tracing::warn!("clipboard change events stopped: {e}");
+            *watch = None;
+            true
+        }
+        None => true,
+    }
 }
 
 /// Linux has no standard "sensitive" clipboard format.  KDE's

@@ -1500,6 +1500,27 @@ pub fn icon_image(ui: &Ui, r: Rect, color: Color32) {
         .circle_filled(pos2(b.right() - 2.0, b.top() + 2.0), 1.2, color);
 }
 
+/// Eye icon for the image preview action.
+pub fn icon_eye(ui: &Ui, r: Rect, color: Color32) {
+    let s = Stroke::new(ICON_STROKE, color);
+    let c = r.center();
+    let w = r.width().min(r.height()) / 2.0;
+    for lid in [-1.0, 1.0] {
+        ui.painter()
+            .add(egui::epaint::QuadraticBezierShape::from_points_stroke(
+                [
+                    c - vec2(w, 0.0),
+                    c + vec2(0.0, w * 1.3 * lid),
+                    c + vec2(w, 0.0),
+                ],
+                false,
+                Color32::TRANSPARENT,
+                s,
+            ));
+    }
+    ui.painter().circle_stroke(c, w * 0.3, s);
+}
+
 /// Trash-can icon for the delete action.
 pub fn icon_trash(ui: &Ui, r: Rect, color: Color32) {
     let s = Stroke::new(ICON_STROKE, color);
