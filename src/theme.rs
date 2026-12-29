@@ -152,11 +152,16 @@ pub fn set_custom(primary: Option<[u8; 3]>, secondary: Option<[u8; 3]>) {
 
 fn recompute() {
     let unpack = |v: u32| (v != 0).then(|| hex(v & 0x00FF_FFFF));
-    let palette = derive(
+    let mut palette = derive(
         &base(),
         unpack(CUSTOM_PRIMARY.load(Ordering::Relaxed)),
         unpack(CUSTOM_SECONDARY.load(Ordering::Relaxed)),
     );
+    if glass().is_some()
+        && let Some(rgb) = unpack(GLASS_TEXT.load(Ordering::Relaxed))
+    {
+        apply_glass_text(&mut palette, rgb);
+    }
     if let Ok(mut g) = CURRENT.write() {
         *g = palette;
     }
@@ -340,6 +345,84 @@ struct Shape {
 }
 
 static CORNERS: AtomicU8 = AtomicU8::new(0);
+
+/// Glass window style: how opaque the window's tint is, in percent.
+/// 0 = solid (Settings → Appearance → Window).
+static GLASS: AtomicU8 = AtomicU8::new(0);
+/// Limits of the tint opacity: below the minimum, text over a busy desktop
+/// gets hard to read.
+pub const GLASS_MIN: u8 = 50;
+pub const GLASS_MAX: u8 = 95;
+
+/// Solid window (None) or glass with this tint opacity in percent.
+pub fn set_glass(opacity: Option<u8>) {
+    let v = opacity.map_or(0, |o| o.clamp(GLASS_MIN, GLASS_MAX));
+    GLASS.store(v, Ordering::Relaxed);
+    recompute();
+}
+
+/// The user's text colour for the glass style (0 = the mode's own).
+static GLASS_TEXT: AtomicU32 = AtomicU32::new(0);
+
+/// Set the glass style's text colour; None = the mode's own. Used only
+/// while the glass style is on. Call [`apply_visuals`] afterwards.
+pub fn set_glass_text(rgb: Option<[u8; 3]>) {
+    let v = rgb.map_or(0, |[r, g, b]| {
+        0xFF00_0000 | u32::from_be_bytes([0, r, g, b])
+    });
+    GLASS_TEXT.store(v, Ordering::Relaxed);
+    recompute();
+}
+
+/// Text in the user's glass colour: the main text as picked, secondary
+/// text the same colour a little toward the window's tint.
+fn apply_glass_text(p: &mut Palette, rgb: Color32) {
+    p.text = rgb;
+    p.text_muted = mix(rgb, p.surface, 0.35);
+}
+
+pub fn glass() -> Option<u8> {
+    match GLASS.load(Ordering::Relaxed) {
+        0 => None,
+        v => Some(v),
+    }
+}
+
+/// The popup window's own fill: the surface colour, or in the glass style
+/// the same colour see-through, so the desktop shows softly behind it.
+pub fn window_fill(c: &Palette) -> Color32 {
+    match glass() {
+        None => c.surface,
+        Some(o) => with_opacity(c.surface, o),
+    }
+}
+
+/// The window's outline. In the glass style a light edge, like the rim of
+/// a pane of glass, in both modes.
+pub fn window_edge(c: &Palette) -> Color32 {
+    match glass() {
+        None => c.border_strong,
+        Some(_) if c.dark => Color32::from_white_alpha(38),
+        Some(_) => Color32::from_white_alpha(150),
+    }
+}
+
+/// The fill of a control's track or field (tabs, search). In the glass
+/// style a light wash of the text colour, so it reads as part of the pane
+/// instead of a solid block on it.
+pub fn control_fill(c: &Palette, solid: Color32) -> Color32 {
+    match glass() {
+        None => solid,
+        Some(_) => c.text.gamma_multiply(if c.dark { 0.10 } else { 0.07 }),
+    }
+}
+
+/// `color` (opaque) at `percent` opacity.
+fn with_opacity(color: Color32, percent: u8) -> Color32 {
+    let [r, g, b, _] = color.to_array();
+    let a = (f32::from(percent.min(100)) * 2.55).round() as u8;
+    Color32::from_rgba_unmultiplied(r, g, b, a)
+}
 
 /// Switch the corner style; call [`apply_visuals`] afterwards.
 pub fn set_corners(style: CornerStyle) {
@@ -551,6 +634,15 @@ pub fn apply_visuals(ctx: &egui::Context) {
     v.widgets.active.bg_stroke = Stroke::new(1.5, c.accent);
     v.widgets.active.fg_stroke = Stroke::new(1.0, c.text);
     v.widgets.open = v.widgets.active;
+    // Glass: fields and buttons are a light wash on the pane, not solid
+    // blocks. Menus and popups keep the solid surface to stay readable.
+    if glass().is_some() {
+        let wash = control_fill(&c, c.surface);
+        v.extreme_bg_color = wash;
+        v.faint_bg_color = wash;
+        v.widgets.inactive.bg_fill = wash;
+        v.widgets.inactive.weak_bg_fill = wash;
+    }
     ctx.set_visuals_of(theme, v);
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = vec2(8.0, 6.0);
@@ -570,6 +662,11 @@ pub fn apply_visuals(ctx: &egui::Context) {
             interact_handle_opacity: 0.75,
             ..egui::style::ScrollStyle::floating()
         };
+        // The edge fades paint the window colour over the list; on a
+        // see-through window that doubles the tint into a dark band.
+        if glass().is_some() {
+            s.spacing.scroll.fade.strength = 0.0;
+        }
         s.text_styles
             .insert(egui::TextStyle::Body, regular(size::BODY));
         s.text_styles
@@ -993,7 +1090,11 @@ pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -
     let seg_w = inner.width() / labels.len() as f32;
     let mut clicked = None;
     let painter = ui.painter().clone();
-    painter.rect_filled(rect, CornerRadius::same(control_radius()), c.card);
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(control_radius()),
+        control_fill(&c, c.card),
+    );
     let seg_rect = |x: f32| {
         Rect::from_min_size(
             pos2(inner.left() + seg_w * x, inner.top()),
@@ -1824,6 +1925,21 @@ mod tests {
         // Out of range clamps.
         assert_eq!(ease_out(-1.0), 0.0);
         assert_eq!(ease_out(2.0), 1.0);
+    }
+
+    #[test]
+    fn glass_fill_is_see_through() {
+        let c = p();
+        set_glass(None);
+        assert_eq!(window_fill(&c), c.surface);
+        assert_eq!(control_fill(&c, c.card), c.card);
+        set_glass(Some(70));
+        assert_eq!(window_fill(&c).a(), 179, "70% of 255");
+        assert!(control_fill(&c, c.card).a() < 40);
+        set_glass(Some(10));
+        assert_eq!(glass(), Some(GLASS_MIN), "clamped to stay readable");
+        set_glass(None);
+        assert_eq!(glass(), None);
     }
 
     #[test]

@@ -352,5 +352,17 @@
   "{0} lines": "{0} righe",
   "1 line": "1 riga",
   "Quick Look": "Anteprima",
-  "Ctrl+Y Quick Look": "Ctrl+Y anteprima"
+  "Ctrl+Y Quick Look": "Ctrl+Y anteprima",
+  "Window": "Finestra",
+  "Solid": "Pieno",
+  "Glass": "Vetro",
+  "Glass lets your desktop show softly through the window.": "Con il vetro, la scrivania si intravede attraverso la finestra.",
+  "Opacity": "Opacità",
+  "Lower lets more of the desktop show through.": "Meno lascia vedere più della scrivania.",
+  "Text color": "Colore del testo",
+  "Pick a color that stays readable over your desktop.": "Scegli un colore che resti leggibile sopra la scrivania.",
+  "Keep on top": "Sempre in primo piano",
+  "The window stays open above other apps until you close it. The pin at the top does the same.": "La finestra resta aperta sopra le altre app finché non la chiudi. La puntina in alto fa lo stesso.",
+  "Stop keeping on top": "Non tenere più in primo piano",
+  "Copied": "Copiato"
 }

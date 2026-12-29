@@ -352,5 +352,17 @@
   "{0} lines": "{0} Zeilen",
   "1 line": "1 Zeile",
   "Quick Look": "Übersicht",
-  "Ctrl+Y Quick Look": "Strg+Y Übersicht"
+  "Ctrl+Y Quick Look": "Strg+Y Übersicht",
+  "Window": "Fenster",
+  "Solid": "Deckend",
+  "Glass": "Glas",
+  "Glass lets your desktop show softly through the window.": "Bei Glas scheint der Desktop sanft durch das Fenster.",
+  "Opacity": "Deckkraft",
+  "Lower lets more of the desktop show through.": "Weniger lässt mehr vom Desktop durchscheinen.",
+  "Text color": "Textfarbe",
+  "Pick a color that stays readable over your desktop.": "Wähle eine Farbe, die über deinem Desktop lesbar bleibt.",
+  "Keep on top": "Immer im Vordergrund",
+  "The window stays open above other apps until you close it. The pin at the top does the same.": "Das Fenster bleibt über anderen Apps geöffnet, bis du es schließt. Die Stecknadel oben macht dasselbe.",
+  "Stop keeping on top": "Nicht mehr im Vordergrund halten",
+  "Copied": "Kopiert"
 }

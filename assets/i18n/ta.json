@@ -352,5 +352,17 @@
   "{0} lines": "{0} வரிகள்",
   "1 line": "1 வரி",
   "Quick Look": "விரைவுப் பார்வை",
-  "Ctrl+Y Quick Look": "Ctrl+Y விரைவுப் பார்வை"
+  "Ctrl+Y Quick Look": "Ctrl+Y விரைவுப் பார்வை",
+  "Window": "சாளரம்",
+  "Solid": "திடம்",
+  "Glass": "கண்ணாடி",
+  "Glass lets your desktop show softly through the window.": "கண்ணாடியில் டெஸ்க்டாப் சாளரத்தின் வழியே மெதுவாகத் தெரியும்.",
+  "Opacity": "ஒளிபுகாமை",
+  "Lower lets more of the desktop show through.": "குறைத்தால் டெஸ்க்டாப் அதிகம் தெரியும்.",
+  "Text color": "உரையின் நிறம்",
+  "Pick a color that stays readable over your desktop.": "டெஸ்க்டாப்பின் மேலும் படிக்கக்கூடிய நிறத்தைத் தேர்வுசெய்யவும்.",
+  "Keep on top": "எப்போதும் மேலே",
+  "The window stays open above other apps until you close it. The pin at the top does the same.": "நீங்கள் மூடும் வரை சாளரம் மற்ற பயன்பாடுகளுக்கு மேலே திறந்திருக்கும். மேலே உள்ள பின்னும் இதையே செய்யும்.",
+  "Stop keeping on top": "மேலே வைப்பதை நிறுத்து",
+  "Copied": "நகலெடுக்கப்பட்டது"
 }

@@ -352,5 +352,17 @@
   "{0} lines": "{0}টি লাইন",
   "1 line": "1টি লাইন",
   "Quick Look": "এক ঝলক",
-  "Ctrl+Y Quick Look": "Ctrl+Y এক ঝলক"
+  "Ctrl+Y Quick Look": "Ctrl+Y এক ঝলক",
+  "Window": "উইন্ডো",
+  "Solid": "নিরেট",
+  "Glass": "কাচ",
+  "Glass lets your desktop show softly through the window.": "কাচে ডেস্কটপ উইন্ডোর ভেতর দিয়ে হালকা দেখা যায়।",
+  "Opacity": "অস্বচ্ছতা",
+  "Lower lets more of the desktop show through.": "কমালে ডেস্কটপ বেশি দেখা যায়।",
+  "Text color": "লেখার রং",
+  "Pick a color that stays readable over your desktop.": "এমন রং বেছে নিন যা ডেস্কটপের ওপরেও পড়া যায়।",
+  "Keep on top": "সবার ওপরে রাখুন",
+  "The window stays open above other apps until you close it. The pin at the top does the same.": "বন্ধ না করা পর্যন্ত উইন্ডো অন্য অ্যাপের ওপরে খোলা থাকে। ওপরের পিনও একই কাজ করে।",
+  "Stop keeping on top": "সবার ওপরে রাখা বন্ধ করুন",
+  "Copied": "কপি হয়েছে"
 }

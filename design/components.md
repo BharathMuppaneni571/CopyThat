@@ -147,3 +147,11 @@ Source: `src/theme.rs` (global `ScrollStyle`) and `popup_ui.rs` (`scroll_bar_opa
 ## Footer
 
 Source: `src/popup_ui.rs` (`footer`). Two or three keys as plain text, not key caps: the key in 11px semibold `text-muted` mixed 35% toward `text`, its label in `text-muted`, 4px apart, 18px between pairs. The full list is the tooltip.
+
+## GlassWindow
+
+Source: `src/theme.rs` (`window_fill`, `window_edge`, `control_fill`), `app.rs` (popup frame). Solid by default. In Glass the window fill is `surface` at the chosen opacity (50–95%, default 80%) with a white rim (15% dark, 59% light) instead of `border-strong`, and no inner dark-mode edge. Tracks and fields (tabs, search at rest and focused, settings sidebar, text inputs, buttons) use `text` at 10% (dark) or 7% (light) instead of `card`; the focused search keeps its accent halo as a 3px ring. Menus, popovers and preview cards stay solid. A picked glass text colour replaces `text`; `text-muted` is that colour mixed 35% toward `surface`.
+
+## KeepOnTopPin
+
+Source: `src/popup_ui.rs` (`header`). A fourth round icon button, left of +: the pin icon, filled `ink` when on. Tooltip "Keep on top" / "Stop keeping on top". Same setting as the switch in Appearance → Window.

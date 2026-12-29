@@ -352,5 +352,17 @@
   "{0} lines": "{0} linhas",
   "1 line": "1 linha",
   "Quick Look": "Visualização rápida",
-  "Ctrl+Y Quick Look": "Ctrl+Y visualização rápida"
+  "Ctrl+Y Quick Look": "Ctrl+Y visualização rápida",
+  "Window": "Janela",
+  "Solid": "Sólido",
+  "Glass": "Vidro",
+  "Glass lets your desktop show softly through the window.": "Com vidro, a área de trabalho aparece suavemente pela janela.",
+  "Opacity": "Opacidade",
+  "Lower lets more of the desktop show through.": "Menos deixa ver mais da área de trabalho.",
+  "Text color": "Cor do texto",
+  "Pick a color that stays readable over your desktop.": "Escolha uma cor que continue legível sobre a área de trabalho.",
+  "Keep on top": "Sempre no topo",
+  "The window stays open above other apps until you close it. The pin at the top does the same.": "A janela fica aberta acima de outros apps até você fechá-la. O alfinete no topo faz o mesmo.",
+  "Stop keeping on top": "Deixar de manter no topo",
+  "Copied": "Copiado"
 }

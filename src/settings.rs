@@ -105,7 +105,29 @@ pub struct Settings {
     /// Apps whose copies are never saved, by name as the system reports it
     /// (matched without regard to case).
     pub ignored_apps: Vec<String>,
+    /// Solid window or see-through glass (Settings → Appearance → Window).
+    pub window_style: WindowStyle,
+    /// How opaque the glass is, in percent (theme::GLASS_MIN..=GLASS_MAX).
+    pub glass_opacity: u8,
+    /// Text colour in the glass style, "#RRGGBB"; None = the mode's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glass_text_color: Option<String>,
+    /// The popup stays open above other apps instead of closing when it
+    /// loses focus (the pin button in the header).
+    pub keep_on_top: bool,
 }
+
+/// The popup window's look: solid, or see-through glass.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowStyle {
+    #[default]
+    Solid,
+    Glass,
+}
+
+/// Glass opacity a new glass window starts with, in percent.
+pub const DEFAULT_GLASS_OPACITY: u8 = 80;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -129,6 +151,10 @@ impl Default for Settings {
             data_dir: None,
             clear_sensitive_minutes: DEFAULT_CLEAR_SENSITIVE_MINUTES,
             ignored_apps: Vec::new(),
+            window_style: WindowStyle::Solid,
+            glass_opacity: DEFAULT_GLASS_OPACITY,
+            glass_text_color: None,
+            keep_on_top: false,
         }
     }
 }
@@ -220,6 +246,18 @@ impl Settings {
         (parse(&self.primary_color), parse(&self.secondary_color))
     }
 
+    /// Glass opacity in percent while the glass style is on; None = solid.
+    pub fn glass(&self) -> Option<u8> {
+        (self.window_style == WindowStyle::Glass).then_some(self.glass_opacity)
+    }
+
+    /// The glass text colour, when the user picked one.
+    pub fn glass_text(&self) -> Option<[u8; 3]> {
+        self.glass_text_color
+            .as_deref()
+            .and_then(crate::theme::parse_hex)
+    }
+
     pub fn max_storage_bytes(&self) -> Option<u64> {
         (self.max_storage_mb != UNLIMITED).then(|| self.max_storage_mb * 1024 * 1024)
     }
@@ -291,6 +329,14 @@ pub enum SettingsAction {
     SetClearSensitiveMinutes(u32),
     /// The apps whose copies are never saved.
     SetIgnoredApps(Vec<String>),
+    SetWindowStyle(WindowStyle),
+    /// Glass opacity in percent.
+    SetGlassOpacity(u8),
+    /// Glass text colour; None = the mode's own.
+    SetGlassTextColor(Option<[u8; 3]>),
+    /// Keep the popup open above other apps (true) or close it when it
+    /// loses focus (false).
+    SetKeepOnTop(bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -481,8 +527,9 @@ impl SettingsPanel {
         let height = ui.available_height();
         ui.horizontal_top(|ui| {
             // ---- sidebar
+            let pal = theme::p();
             egui::Frame::new()
-                .fill(theme::p().card)
+                .fill(theme::control_fill(&pal, pal.card))
                 .corner_radius(egui::CornerRadius::same(theme::panel_radius()))
                 .inner_margin(egui::Margin::same(6))
                 .show(ui, |ui| {
@@ -1296,6 +1343,66 @@ impl SettingsPanel {
         ui.add_space(6.0);
         theme::hairline(ui);
         ui.add_space(6.0);
+        theme::section_title(ui, t("Window"));
+        let labels = [t("Solid"), t("Glass")];
+        let current = usize::from(s.window_style == WindowStyle::Glass);
+        if let Some(i) = theme::segmented(ui, "window_style", &labels, current) {
+            let style = if i == 1 {
+                WindowStyle::Glass
+            } else {
+                WindowStyle::Solid
+            };
+            out.push(SettingsAction::SetWindowStyle(style));
+        }
+        ui.add_space(4.0);
+        theme::muted(
+            ui,
+            t("Glass lets your desktop show softly through the window."),
+        );
+        if s.window_style == WindowStyle::Glass {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label(t("Opacity"));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut v = s.glass_opacity;
+                    let slider = egui::Slider::new(&mut v, theme::GLASS_MIN..=theme::GLASS_MAX)
+                        .suffix("%")
+                        .integer();
+                    if ui.add(slider).changed() {
+                        out.push(SettingsAction::SetGlassOpacity(v));
+                    }
+                });
+            });
+            theme::muted(ui, t("Lower lets more of the desktop show through."));
+            ui.add_space(8.0);
+            if let Some(c) = color_row(
+                ui,
+                "glass-text",
+                t("Text color"),
+                t("Pick a color that stays readable over your desktop."),
+                s.glass_text(),
+                crate::theme::base().text,
+                &GLASS_TEXT_PRESETS,
+            ) {
+                out.push(SettingsAction::SetGlassTextColor(c));
+            }
+        }
+        ui.add_space(8.0);
+        let mut on_top = s.keep_on_top;
+        if theme::toggle_row(
+            ui,
+            t("Keep on top"),
+            Some(t(
+                "The window stays open above other apps until you close it. The pin at the top does the same.",
+            )),
+            &mut on_top,
+        ) {
+            out.push(SettingsAction::SetKeepOnTop(on_top));
+        }
+
+        ui.add_space(6.0);
+        theme::hairline(ui);
+        ui.add_space(6.0);
         theme::section_title(ui, t("Motion"));
         let mut reduce = theme::reduce_motion();
         let hint = if s.reduce_motion.is_none() {
@@ -1396,6 +1503,16 @@ impl SettingsPanel {
 /// Quick picks for the primary colour (buttons, selected mode). The
 /// logo's navy and teal are left out on purpose (design rule); the picker
 /// still allows any colour.
+/// Glass text colours: white, warm white, black, slate, mint and sky.
+const GLASS_TEXT_PRESETS: [[u8; 3]; 6] = [
+    [0xFF, 0xFF, 0xFF],
+    [0xF5, 0xF0, 0xE6],
+    [0x00, 0x00, 0x00],
+    [0x33, 0x41, 0x55],
+    [0xB9, 0xF6, 0xCA],
+    [0xBF, 0xDB, 0xFE],
+];
+
 const PRIMARY_PRESETS: [[u8; 3]; 6] = [
     [0x43, 0x38, 0xCA], // indigo
     [0x1D, 0x4E, 0xD8], // blue
@@ -1764,6 +1881,28 @@ mod tests {
         assert!(json.contains(r#""corner_style":"square""#), "{json}");
         let back: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.corner_style, theme::CornerStyle::Square);
+    }
+
+    #[test]
+    fn window_style_and_keep_on_top_default_and_round_trip() {
+        let old: Settings = serde_json::from_str(r#"{"hotkey":"Ctrl+Shift+V"}"#).unwrap();
+        assert_eq!(old.window_style, WindowStyle::Solid);
+        assert!(!old.keep_on_top);
+        assert_eq!(old.glass(), None);
+        assert_eq!(old.glass_text(), None);
+        let s = Settings {
+            window_style: WindowStyle::Glass,
+            glass_opacity: 65,
+            glass_text_color: Some("#FFFFFF".into()),
+            keep_on_top: true,
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""window_style":"glass""#), "{json}");
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.glass(), Some(65));
+        assert_eq!(back.glass_text(), Some([255, 255, 255]));
+        assert!(back.keep_on_top);
     }
 
     #[test]

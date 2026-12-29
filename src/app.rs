@@ -33,6 +33,8 @@ use crate::updater;
 
 pub const WINDOW_SIZE: [f32; 2] = [520.0, 600.0];
 const FOCUS_TIMEOUT: Duration = Duration::from_millis(300);
+/// How often a popup kept on top checks which app has focus.
+const OTHER_APP_CHECK: Duration = Duration::from_secs(1);
 
 /// Events produced on other threads / OS callbacks for the UI thread.
 #[derive(Debug)]
@@ -143,6 +145,10 @@ pub struct CopyThatApp {
     visible: bool,
     prev_window: Option<WindowHandle>,
     seen_focus: bool,
+    /// The popup had keyboard focus last frame.
+    has_focus: bool,
+    /// When a popup kept on top last checked which app has focus.
+    other_app_checked: Option<Instant>,
     preview_was_open: bool,
     /// The popup opened a note editor and stays open behind it (not on top,
     /// not closed by losing focus to it); it comes back when the editor closes.
@@ -203,6 +209,8 @@ impl CopyThatApp {
             visible: false,
             prev_window: None,
             seen_focus: false,
+            has_focus: false,
+            other_app_checked: None,
             preview_was_open: false,
             behind_editor: false,
             focus_editor: None,
@@ -347,6 +355,46 @@ impl CopyThatApp {
         }
     }
 
+    /// Window style, glass opacity or glass text colour changed.
+    fn glass_changed(&mut self, ctx: &egui::Context) {
+        self.store.settings_changed();
+        crate::theme::set_glass(self.store.settings.glass());
+        crate::theme::set_glass_text(self.store.settings.glass_text());
+        crate::theme::apply_visuals(ctx);
+        ctx.request_repaint();
+    }
+
+    /// The popup is kept on top (Keep on top) but another app has focus.
+    fn kept_in_background(&self) -> bool {
+        self.store.settings.keep_on_top && !self.has_focus
+    }
+
+    /// Bring a popup kept on top forward again, with focus in the search,
+    /// and paste into the app the user was just in.
+    fn refocus_kept_popup(&mut self, ctx: &egui::Context, foreground: Option<WindowHandle>) {
+        if let Some(w) = foreground.filter(|w| Some(*w) != self.own_window) {
+            self.prev_window = Some(w);
+        }
+        self.focus_requested_at = Some(Instant::now());
+        ctx.request_repaint();
+    }
+
+    /// While the popup is kept on top and another app has focus, remember
+    /// that app, so choosing a copy pastes there. Checked when focus leaves
+    /// and then once a second.
+    fn track_other_app(&mut self, ctx: &egui::Context) {
+        let due = self
+            .other_app_checked
+            .is_none_or(|at| at.elapsed() >= OTHER_APP_CHECK);
+        if due {
+            self.other_app_checked = Some(Instant::now());
+            if let Some(w) = win32::foreground_window().filter(|w| Some(*w) != self.own_window) {
+                self.prev_window = Some(w);
+            }
+        }
+        ctx.request_repaint_after(OTHER_APP_CHECK);
+    }
+
     fn hide_popup(&mut self, ctx: &egui::Context) {
         if self.behind_editor {
             self.behind_editor = false;
@@ -393,6 +441,11 @@ impl CopyThatApp {
             match ev {
                 AppEvent::Hotkey { event, foreground } => {
                     match self.hotkeys.as_ref().and_then(|h| h.which(&event)) {
+                        // Kept on top but behind another app: come forward
+                        // instead of closing.
+                        Some(Slot::Popup) if self.visible && self.kept_in_background() => {
+                            self.refocus_kept_popup(ctx, foreground);
+                        }
                         Some(Slot::Popup) if self.visible => self.dismiss(ctx),
                         Some(Slot::Popup) => self.show_popup(ctx, foreground, View::List),
                         Some(Slot::Capture)
@@ -427,7 +480,9 @@ impl CopyThatApp {
                     }
                 }
                 AppEvent::TrayClick { foreground } => {
-                    if self.visible {
+                    if self.visible && self.kept_in_background() {
+                        self.refocus_kept_popup(ctx, foreground);
+                    } else if self.visible {
                         self.dismiss(ctx);
                     } else {
                         self.show_popup(ctx, foreground, View::List);
@@ -1353,6 +1408,21 @@ impl CopyThatApp {
     /// After a copy: hide and paste into the previous window (auto-paste),
     /// or just hide and give focus back.
     fn paste_or_close(&mut self, ctx: &egui::Context) {
+        // Kept on top: stay open. Paste into the app the user was in, or
+        // only copy.
+        if self.store.settings.keep_on_top {
+            let pasted = self.store.settings.auto_paste
+                && self.prev_window.is_some_and(|t| {
+                    paste::restore_focus(t) && {
+                        paste::send_ctrl_v_later(t);
+                        true
+                    }
+                });
+            if !pasted {
+                self.ui.set_status(t("Copied"));
+            }
+            return;
+        }
         if self.store.settings.auto_paste {
             match self.prev_window {
                 Some(t) if paste::restore_focus(t) => {
@@ -1439,6 +1509,24 @@ impl CopyThatApp {
                 crate::theme::set_reduce_motion(
                     choice.unwrap_or_else(crate::platform::system_reduces_motion),
                 );
+                ctx.request_repaint();
+            }
+            SettingsAction::SetWindowStyle(style) => {
+                self.store.settings.window_style = style;
+                self.glass_changed(ctx);
+            }
+            SettingsAction::SetGlassOpacity(v) => {
+                self.store.settings.glass_opacity =
+                    v.clamp(crate::theme::GLASS_MIN, crate::theme::GLASS_MAX);
+                self.glass_changed(ctx);
+            }
+            SettingsAction::SetGlassTextColor(c) => {
+                self.store.settings.glass_text_color = c.map(crate::theme::format_hex);
+                self.glass_changed(ctx);
+            }
+            SettingsAction::SetKeepOnTop(on) => {
+                self.store.settings.keep_on_top = on;
+                self.store.settings_changed();
                 ctx.request_repaint();
             }
             SettingsAction::SetCornerStyle(style) => {
@@ -1742,8 +1830,18 @@ impl eframe::App for CopyThatApp {
 
         // Auto-close on focus loss, but only after we actually had focus.
         // The image preview is its own window, so focus moving there is fine.
-        match ctx.input(|i| i.viewport().focused) {
+        // Kept on top (the pin), it stays open and remembers the app the
+        // user moved to, for pasting.
+        let focused = ctx.input(|i| i.viewport().focused);
+        let was_focused = std::mem::replace(&mut self.has_focus, focused == Some(true));
+        match focused {
             Some(true) => self.seen_focus = true,
+            Some(false) if self.store.settings.keep_on_top => {
+                if was_focused {
+                    self.other_app_checked = None;
+                }
+                self.track_other_app(&ctx);
+            }
             Some(false)
                 if self.seen_focus
                     && !self.ui.settings_panel.preview_open()
@@ -1765,9 +1863,10 @@ impl eframe::App for CopyThatApp {
         // `win32::style_popup_window`.
         let pal = crate::theme::p();
         let radius = crate::theme::window_radius();
+        let glass = crate::theme::glass().is_some();
         let shown = egui::Frame::new()
-            .fill(pal.surface)
-            .stroke(egui::Stroke::new(1.0, pal.border_strong))
+            .fill(crate::theme::window_fill(&pal))
+            .stroke(egui::Stroke::new(1.0, crate::theme::window_edge(&pal)))
             .corner_radius(egui::CornerRadius::same(radius))
             .inner_margin(egui::Margin::symmetric(12, 10))
             .show(ui, |ui| {
@@ -1780,13 +1879,14 @@ impl eframe::App for CopyThatApp {
                     system_language: crate::i18n::detect(&self.system_languages),
                     ocr_pending: &self.ocr_pending,
                     auto_paste: self.store.settings.auto_paste,
+                    keep_on_top: self.store.settings.keep_on_top,
                 };
                 self.ui.show(ui, &data)
             });
         // In dark mode a faint light edge just inside the border, as macOS
         // draws on dark windows, so the window's shape reads against a
         // dark desktop.
-        if pal.dark {
+        if pal.dark && !glass {
             ui.painter().rect_stroke(
                 shown.response.rect.shrink(1.0),
                 egui::CornerRadius::same(radius.saturating_sub(1)),

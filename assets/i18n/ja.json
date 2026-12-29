@@ -352,5 +352,17 @@
   "{0} lines": "{0} 行",
   "1 line": "1 行",
   "Quick Look": "クイックルック",
-  "Ctrl+Y Quick Look": "Ctrl+Y クイックルック"
+  "Ctrl+Y Quick Look": "Ctrl+Y クイックルック",
+  "Window": "ウィンドウ",
+  "Solid": "不透明",
+  "Glass": "ガラス",
+  "Glass lets your desktop show softly through the window.": "ガラスにすると、デスクトップがウィンドウ越しにうっすら見えます。",
+  "Opacity": "不透明度",
+  "Lower lets more of the desktop show through.": "下げるほどデスクトップがよく見えます。",
+  "Text color": "文字の色",
+  "Pick a color that stays readable over your desktop.": "デスクトップの上でも読みやすい色を選んでください。",
+  "Keep on top": "常に手前に表示",
+  "The window stays open above other apps until you close it. The pin at the top does the same.": "閉じるまで、ほかのアプリの上に開いたままになります。上のピンでも同じです。",
+  "Stop keeping on top": "常に手前に表示をやめる",
+  "Copied": "コピーしました"
 }

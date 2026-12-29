@@ -352,5 +352,17 @@
   "{0} lines": "{0} ಸಾಲುಗಳು",
   "1 line": "1 ಸಾಲು",
   "Quick Look": "ತ್ವರಿತ ನೋಟ",
-  "Ctrl+Y Quick Look": "Ctrl+Y ತ್ವರಿತ ನೋಟ"
+  "Ctrl+Y Quick Look": "Ctrl+Y ತ್ವರಿತ ನೋಟ",
+  "Window": "ವಿಂಡೋ",
+  "Solid": "ಘನ",
+  "Glass": "ಗಾಜು",
+  "Glass lets your desktop show softly through the window.": "ಗಾಜಿನಲ್ಲಿ ಡೆಸ್ಕ್‌ಟಾಪ್ ವಿಂಡೋ ಹಿಂದಿನಿಂದ ಮೃದುವಾಗಿ ಕಾಣುತ್ತದೆ.",
+  "Opacity": "ಅಪಾರದರ್ಶಕತೆ",
+  "Lower lets more of the desktop show through.": "ಕಡಿಮೆ ಮಾಡಿದರೆ ಡೆಸ್ಕ್‌ಟಾಪ್ ಹೆಚ್ಚು ಕಾಣುತ್ತದೆ.",
+  "Text color": "ಪಠ್ಯದ ಬಣ್ಣ",
+  "Pick a color that stays readable over your desktop.": "ಡೆಸ್ಕ್‌ಟಾಪ್ ಮೇಲೂ ಓದಲು ಆಗುವ ಬಣ್ಣ ಆರಿಸಿ.",
+  "Keep on top": "ಯಾವಾಗಲೂ ಮೇಲೆ",
+  "The window stays open above other apps until you close it. The pin at the top does the same.": "ನೀವು ಮುಚ್ಚುವವರೆಗೆ ವಿಂಡೋ ಇತರ ಆ್ಯಪ್‌ಗಳ ಮೇಲೆ ತೆರೆದಿರುತ್ತದೆ. ಮೇಲಿನ ಪಿನ್ ಕೂಡ ಇದನ್ನೇ ಮಾಡುತ್ತದೆ.",
+  "Stop keeping on top": "ಮೇಲೆ ಇಡುವುದನ್ನು ನಿಲ್ಲಿಸಿ",
+  "Copied": "ನಕಲಿಸಲಾಗಿದೆ"
 }

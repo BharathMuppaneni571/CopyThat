@@ -576,6 +576,18 @@ pub const KEYS: &[&str] = &[
     "1 line",
     "Quick Look",
     "Ctrl+Y Quick Look",
+    "Window",
+    "Solid",
+    "Glass",
+    "Glass lets your desktop show softly through the window.",
+    "Opacity",
+    "Lower lets more of the desktop show through.",
+    "Text color",
+    "Pick a color that stays readable over your desktop.",
+    "Keep on top",
+    "The window stays open above other apps until you close it. The pin at the top does the same.",
+    "Stop keeping on top",
+    "Copied",
 ];
 
 #[cfg(test)]

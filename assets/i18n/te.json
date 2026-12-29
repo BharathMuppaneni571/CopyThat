@@ -352,5 +352,17 @@
   "{0} lines": "{0} పంక్తులు",
   "1 line": "1 పంక్తి",
   "Quick Look": "త్వరిత వీక్షణ",
-  "Ctrl+Y Quick Look": "Ctrl+Y త్వరిత వీక్షణ"
+  "Ctrl+Y Quick Look": "Ctrl+Y త్వరిత వీక్షణ",
+  "Window": "విండో",
+  "Solid": "ఘనం",
+  "Glass": "గాజు",
+  "Glass lets your desktop show softly through the window.": "గాజులో డెస్క్‌టాప్ విండో వెనుక నుండి మెల్లగా కనిపిస్తుంది.",
+  "Opacity": "అపారదర్శకత",
+  "Lower lets more of the desktop show through.": "తగ్గిస్తే డెస్క్‌టాప్ ఎక్కువగా కనిపిస్తుంది.",
+  "Text color": "టెక్స్ట్ రంగు",
+  "Pick a color that stays readable over your desktop.": "డెస్క్‌టాప్ పైన కూడా చదవగలిగే రంగును ఎంచుకోండి.",
+  "Keep on top": "ఎల్లప్పుడూ పైన",
+  "The window stays open above other apps until you close it. The pin at the top does the same.": "మీరు మూసే వరకు విండో ఇతర యాప్‌ల పైన తెరిచి ఉంటుంది. పైన ఉన్న పిన్ కూడా ఇదే చేస్తుంది.",
+  "Stop keeping on top": "పైన ఉంచడం ఆపు",
+  "Copied": "కాపీ అయింది"
 }

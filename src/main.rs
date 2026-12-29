@@ -230,6 +230,8 @@ fn main() {
             let (primary, secondary) = store.settings.custom_colors();
             theme::set_custom(primary, secondary);
             theme::set_corners(store.settings.corner_style);
+            theme::set_glass(store.settings.glass());
+            theme::set_glass_text(store.settings.glass_text());
             theme::set_reduce_motion(
                 store
                     .settings

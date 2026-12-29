@@ -480,6 +480,8 @@ pub struct PopupData<'a> {
     /// Choosing an item pastes it into the previous app (else it is only
     /// copied).
     pub auto_paste: bool,
+    /// The window stays open above other apps (the header's pin).
+    pub keep_on_top: bool,
 }
 
 /// The row whose hover preview is shown (or about to be, after the delay).
@@ -866,7 +868,7 @@ impl PopupUi {
         let e_view = theme::settle_since(&ctx, view_at);
         let e_screen = theme::settle_since(&ctx, screen_at);
 
-        self.header(ui, &mut actions);
+        self.header(ui, data.keep_on_top, &mut actions);
         ui.multiply_opacity(theme::fade_in(e_view));
         ui.add_space(4.0);
         if self.view == View::List {
@@ -1895,7 +1897,7 @@ impl PopupUi {
     /// Header row with exact geometry so everything shares one centre line:
     /// logo · search box · [+] [⚙] [i]. Empty header space (and the logo)
     /// drags the window.
-    fn header(&mut self, ui: &mut egui::Ui, out: &mut Vec<UiAction>) {
+    fn header(&mut self, ui: &mut egui::Ui, keep_on_top: bool, out: &mut Vec<UiAction>) {
         const H: f32 = 40.0;
         const BTN: f32 = 32.0;
         const GAP: f32 = 6.0;
@@ -1922,7 +1924,8 @@ impl PopupUi {
             egui::Image::new(tex).paint_at(ui, logo_rect);
         }
 
-        // Round buttons from the right: i, ⚙, +.
+        // Round buttons from the right: i, ⚙, +, and the pin that keeps the
+        // window open on top of other apps.
         let plus = if self.view == View::NoteEditor {
             View::NoteEditor
         } else {
@@ -1933,7 +1936,12 @@ impl PopupUi {
         } else {
             t("Add entry")
         };
-        let buttons: [(theme::IconPainter, &str, bool); 3] = [
+        let pin_tip = if keep_on_top {
+            t("Stop keeping on top")
+        } else {
+            t("Keep on top")
+        };
+        let buttons: [(theme::IconPainter, &str, bool); 4] = [
             (theme::icon_info, t("About CopyThat"), self.about.open),
             (theme::icon_gear, t("Settings"), self.view == View::Settings),
             (
@@ -1941,9 +1949,10 @@ impl PopupUi {
                 plus_tip,
                 matches!(self.view, View::AddEntry | View::NoteEditor),
             ),
+            (theme::icon_pin, pin_tip, keep_on_top),
         ];
         let mut x = rect.right();
-        let mut clicked = [false; 3];
+        let mut clicked = [false; 4];
         for (i, (paint, tip, selected)) in buttons.iter().enumerate() {
             let r = egui::Rect::from_min_size(pos2(x - BTN, cy - BTN / 2.0), vec2(BTN, BTN));
             x -= BTN + GAP;
@@ -1957,6 +1966,11 @@ impl PopupUi {
         }
         if clicked[2] {
             self.toggle_view(plus, out);
+        }
+        if clicked[3] {
+            out.push(UiAction::Settings(SettingsAction::SetKeepOnTop(
+                !keep_on_top,
+            )));
         }
 
         // Search box fills the space between logo and buttons.
@@ -1979,8 +1993,19 @@ impl PopupUi {
         let painter = ui.painter();
         if focused {
             let halo = CornerRadius::same(theme::control_radius().saturating_add(3));
-            painter.rect_filled(rect.expand(3.0), halo, c.accent.gamma_multiply(0.28));
-            painter.rect_filled(rect, corner, c.surface);
+            if theme::glass().is_some() {
+                // See-through: the halo is a ring, so the field stays glass.
+                painter.rect_stroke(
+                    rect,
+                    halo,
+                    Stroke::new(3.0, c.accent.gamma_multiply(0.28)),
+                    StrokeKind::Outside,
+                );
+                painter.rect_filled(rect, corner, search_fill(&c));
+            } else {
+                painter.rect_filled(rect.expand(3.0), halo, c.accent.gamma_multiply(0.28));
+                painter.rect_filled(rect, corner, c.surface);
+            }
             painter.rect_stroke(
                 rect,
                 corner,
@@ -3426,7 +3451,7 @@ fn scroll_bar_opacity(since: Option<Duration>) -> f32 {
 /// The search field at rest: a soft grey well, close to Apple's system
 /// fill in both modes (lighter than the window in dark mode).
 fn search_fill(c: &theme::Palette) -> egui::Color32 {
-    c.card_hover
+    theme::control_fill(c, c.card_hover)
 }
 
 /// "Alt+" before a key, or "⌥" on macOS.

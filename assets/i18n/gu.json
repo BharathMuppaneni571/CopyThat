@@ -352,5 +352,17 @@
   "{0} lines": "{0} લીટીઓ",
   "1 line": "1 લીટી",
   "Quick Look": "ઝલક",
-  "Ctrl+Y Quick Look": "Ctrl+Y ઝલક"
+  "Ctrl+Y Quick Look": "Ctrl+Y ઝલક",
+  "Window": "વિન્ડો",
+  "Solid": "ઘન",
+  "Glass": "કાચ",
+  "Glass lets your desktop show softly through the window.": "કાચમાં ડેસ્કટૉપ વિન્ડોમાંથી હળવેથી દેખાય છે.",
+  "Opacity": "અપારદર્શકતા",
+  "Lower lets more of the desktop show through.": "ઓછું કરવાથી ડેસ્કટૉપ વધુ દેખાય છે.",
+  "Text color": "લખાણનો રંગ",
+  "Pick a color that stays readable over your desktop.": "ડેસ્કટૉપ પર પણ વાંચી શકાય એવો રંગ પસંદ કરો.",
+  "Keep on top": "સૌથી ઉપર રાખો",
+  "The window stays open above other apps until you close it. The pin at the top does the same.": "બંધ કરો ત્યાં સુધી વિન્ડો બીજી ઍપ્સ ઉપર ખુલ્લી રહે છે. ઉપરની પિન પણ એ જ કરે છે.",
+  "Stop keeping on top": "સૌથી ઉપર રાખવાનું બંધ કરો",
+  "Copied": "કૉપિ થયું"
 }

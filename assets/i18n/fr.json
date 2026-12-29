@@ -352,5 +352,17 @@
   "{0} lines": "{0} lignes",
   "1 line": "1 ligne",
   "Quick Look": "Coup d’œil",
-  "Ctrl+Y Quick Look": "Ctrl+Y coup d’œil"
+  "Ctrl+Y Quick Look": "Ctrl+Y coup d’œil",
+  "Window": "Fenêtre",
+  "Solid": "Opaque",
+  "Glass": "Verre",
+  "Glass lets your desktop show softly through the window.": "Avec le verre, le bureau transparaît doucement à travers la fenêtre.",
+  "Opacity": "Opacité",
+  "Lower lets more of the desktop show through.": "Moins laisse voir davantage le bureau.",
+  "Text color": "Couleur du texte",
+  "Pick a color that stays readable over your desktop.": "Choisissez une couleur qui reste lisible sur votre bureau.",
+  "Keep on top": "Toujours au premier plan",
+  "The window stays open above other apps until you close it. The pin at the top does the same.": "La fenêtre reste ouverte au-dessus des autres apps jusqu’à ce que vous la fermiez. L’épingle en haut fait de même.",
+  "Stop keeping on top": "Ne plus garder au premier plan",
+  "Copied": "Copié"
 }

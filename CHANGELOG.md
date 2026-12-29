@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.0.12 — Glass window and Keep on top
+
+Added
+- Glass window style (Settings → Appearance → Window). Pick Solid or
+  Glass; with Glass your desktop shows softly through the window. An
+  Opacity slider (50% to 95%) sets how see-through it is, and a Text
+  color picker sets the text colour used on glass (with six quick picks).
+  The tabs, search field and settings panels become a light wash on the
+  glass instead of solid blocks.
+- Keep on top. The new pin button at the top of the window (or the switch
+  in Settings → Appearance → Window) keeps CopyThat open above other apps
+  when you click somewhere else. Choosing a copy then pastes it into the
+  app you were just in (with Auto-Paste) or copies it, and the window
+  stays open. Esc still closes it; the pin stays on for next time. While
+  it is kept on top behind another app, the hotkey or tray icon brings it
+  forward instead of closing it.
+
 ## v0.0.11 — Image preview button and a faster popup
 
 Added
