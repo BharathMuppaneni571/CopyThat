@@ -368,5 +368,8 @@
   "Keep on top": "सर्वात वर ठेवा",
   "The window stays open above other apps until you close it. The pin at the top does the same.": "बंद करेपर्यंत विंडो इतर ॲप्सवर उघडी राहते. वरची पिन हेच करते.",
   "Stop keeping on top": "सर्वात वर ठेवणे थांबवा",
-  "Copied": "कॉपी झाले"
+  "Copied": "कॉपी झाले",
+  "CopyThat always looks light.": "CopyThat नेहमी फिकट दिसेल.",
+  "CopyThat always looks dark.": "CopyThat नेहमी गडद दिसेल.",
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows वर काचेच्या विंडो स्क्रीनशॉट किंवा स्क्रीन शेअरिंगमध्ये दिसत नाहीत. भरीव विंडो दिसतात."
 }

@@ -58,6 +58,31 @@ impl Behind {
         self.feed = None;
     }
 
+    /// The window is hidden: take no pictures until [`Self::resume`].
+    pub fn pause(&self) {
+        if let Some(feed) = &self.feed {
+            feed.pause();
+        }
+    }
+
+    /// The window is about to show again: a new picture now, then follow.
+    /// False if there is nothing to resume (stopped, or never followed).
+    pub fn resume(&mut self, ctx: &egui::Context) -> bool {
+        let Some(feed) = &self.feed else {
+            return false;
+        };
+        feed.resume();
+        self.take(ctx);
+        true
+    }
+
+    /// Follow at full pace while the window has focus, slowly otherwise.
+    pub fn set_active(&self, active: bool) {
+        if let Some(feed) = &self.feed {
+            feed.set_active(active);
+        }
+    }
+
     pub fn picture(&self) -> Option<egui::TextureId> {
         self.shown.as_ref().map(egui::TextureHandle::id)
     }

@@ -8,8 +8,8 @@
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
@@ -392,12 +392,62 @@ const BEHIND_SCALE: i32 = 8;
 /// glass would show itself), so screenshots miss it too. Dropping it stops it.
 pub struct BehindFeed {
     window: WindowHandle,
-    stop: Arc<AtomicBool>,
+    shared: Arc<FeedState>,
+    send: Arc<SendPicture>,
+}
+
+/// Where a feed's pictures go.
+type SendPicture = Mutex<Box<dyn Fn(image::RgbImage) + Send>>;
+
+/// What the app and the feed's thread share.
+struct FeedState {
+    stop: AtomicBool,
+    /// The app's window has focus: pictures come at the full pace.
+    active: AtomicBool,
+    /// Paused (the window is hidden); the thread sleeps until resumed.
+    paused: Mutex<bool>,
+    wake: Condvar,
+}
+
+/// Pictures while the window has focus: at most 30 a second, which is as
+/// smooth as frosted glass needs to look.
+const FRAME_ACTIVE: Duration = Duration::from_millis(33);
+/// While another app has focus (a window kept on top, a note behind the
+/// app it was opened from): 4 a second, enough to keep up, little work.
+const FRAME_IDLE: Duration = Duration::from_millis(250);
+/// Between pictures where the screen can't be followed (remote desktop).
+const SLOW_FRAME: Duration = Duration::from_millis(100);
+/// A paused feed keeps its hold on the screen this long, so opening the
+/// window again soon is quick; then it lets go.
+const PAUSED_KEEP: Duration = Duration::from_secs(30);
+
+impl BehindFeed {
+    /// Full pace while our window has focus, a slow one otherwise.
+    pub fn set_active(&self, active: bool) {
+        self.shared.active.store(active, Ordering::Relaxed);
+    }
+
+    /// Stop taking pictures for now (the window is hidden) without letting
+    /// go of the screen at once.
+    pub fn pause(&self) {
+        *self.shared.paused.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    }
+
+    /// Before the hidden window is shown again: one new picture of what is
+    /// behind it now, then follow again.
+    pub fn resume(&self) {
+        if let Some(img) = behind_window(self.window) {
+            (self.send.lock().unwrap_or_else(|e| e.into_inner()))(img);
+        }
+        *self.shared.paused.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        self.shared.wake.notify_all();
+    }
 }
 
 impl Drop for BehindFeed {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.shared.stop.store(true, Ordering::Relaxed);
+        self.shared.wake.notify_all();
         // SAFETY: our own window; failure leaves it out of screenshots.
         let _ = unsafe { SetWindowDisplayAffinity(self.window.hwnd(), WDA_NONE) };
     }
@@ -436,33 +486,87 @@ pub fn watch_behind(
     if !left_out {
         return None;
     }
+    let send: Arc<SendPicture> = Arc::new(Mutex::new(Box::new(send)));
     let feed = BehindFeed {
         window,
-        stop: Arc::default(),
+        shared: Arc::new(FeedState {
+            stop: AtomicBool::new(false),
+            active: AtomicBool::new(true),
+            paused: Mutex::new(false),
+            wake: Condvar::new(),
+        }),
+        send: send.clone(),
     };
-    let stop = feed.stop.clone();
+    let shared = feed.shared.clone();
     std::thread::Builder::new()
         .name("behind-glass".into())
-        .spawn(move || follow_behind(window, &stop, first, send))
+        .spawn(move || follow_behind(window, &shared, first, &send))
         .ok()?;
     Some(feed)
 }
 
+/// Two small pictures that differ by less than the eye would see once
+/// they are frosted (the average channel moves less than one step).
+fn nearly_same(a: &image::RgbImage, b: &image::RgbImage) -> bool {
+    if a.dimensions() != b.dimensions() {
+        return false;
+    }
+    let diff: u64 = a
+        .as_raw()
+        .iter()
+        .zip(b.as_raw())
+        .map(|(x, y)| u64::from(x.abs_diff(*y)))
+        .sum();
+    diff < a.as_raw().len() as u64
+}
+
 fn follow_behind(
     window: WindowHandle,
-    stop: &AtomicBool,
+    shared: &FeedState,
     mut last: Option<image::RgbImage>,
-    send: impl Fn(image::RgbImage),
+    send: &SendPicture,
 ) {
-    /// At most about 60 pictures a second.
-    const FRAME: Duration = Duration::from_millis(15);
-    /// Between pictures where the screen can't be followed (remote desktop).
-    const SLOW_FRAME: Duration = Duration::from_millis(100);
     let mut screen: Option<ScreenFeed> = None;
     let mut retry_in = SLOW_FRAME;
     let mut retry_at = Instant::now();
-    while !stop.load(Ordering::Relaxed) {
+    while !shared.stop.load(Ordering::Relaxed) {
+        // Paused: sleep with no work at all, letting go of the screen if
+        // the pause lasts.
+        {
+            let mut paused = shared.paused.lock().unwrap_or_else(|e| e.into_inner());
+            let mut since = None::<Instant>;
+            while *paused && !shared.stop.load(Ordering::Relaxed) {
+                let at = *since.get_or_insert_with(Instant::now);
+                let wait = if screen.is_some() {
+                    PAUSED_KEEP.saturating_sub(at.elapsed())
+                } else {
+                    Duration::from_secs(3600)
+                };
+                if screen.is_some() && wait.is_zero() {
+                    screen = None;
+                    continue;
+                }
+                paused = shared
+                    .wake
+                    .wait_timeout(paused, wait)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+            }
+            if since.is_some() {
+                // The window may be somewhere else now; start fresh.
+                last = None;
+                retry_at = Instant::now();
+            }
+        }
+        if shared.stop.load(Ordering::Relaxed) {
+            break;
+        }
         let started = Instant::now();
+        let frame = if shared.active.load(Ordering::Relaxed) {
+            FRAME_ACTIVE
+        } else {
+            FRAME_IDLE
+        };
         // SAFETY: no pointers; always gives a monitor.
         let monitor = unsafe { MonitorFromWindow(window.hwnd(), MONITOR_DEFAULTTONEAREST) };
         if screen.as_ref().is_some_and(|s| s.monitor != monitor) {
@@ -484,21 +588,29 @@ fn follow_behind(
         }
         let (picture, pace) = match &mut screen {
             Some(s) => match s.wait() {
-                Ok(()) => (s.behind(window), FRAME),
+                Ok(()) => (s.behind(window), frame),
                 Err(e) => {
                     // Normal after a resolution change or the lock screen.
                     tracing::debug!("screen feed ended: {e}");
                     screen = None;
                     retry_at = started + retry_in;
-                    (None, FRAME)
+                    (None, frame)
                 }
             },
-            None => (behind_window(window), SLOW_FRAME),
+            None => (behind_window(window), SLOW_FRAME.max(frame)),
         };
-        if picture.is_some() && picture != last && !stop.load(Ordering::Relaxed) {
+        let new = match (&picture, &last) {
+            (Some(p), Some(l)) => !nearly_same(p, l),
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if new
+            && !shared.stop.load(Ordering::Relaxed)
+            && !*shared.paused.lock().unwrap_or_else(|e| e.into_inner())
+        {
             last = picture;
             if let Some(img) = &last {
-                send(img.clone());
+                (send.lock().unwrap_or_else(|e| e.into_inner()))(img.clone());
             }
         }
         std::thread::sleep(pace.saturating_sub(started.elapsed()));
@@ -1234,6 +1346,18 @@ mod tests {
     fn null_handle_is_rejected() {
         assert!(WindowHandle::from_raw(0).is_none());
         assert!(WindowHandle::from_raw(42).is_some());
+    }
+
+    #[test]
+    fn tiny_changes_behind_the_glass_are_skipped() {
+        let a = image::RgbImage::from_pixel(10, 10, image::Rgb([100, 100, 100]));
+        let mut b = a.clone();
+        b.put_pixel(0, 0, image::Rgb([140, 100, 100]));
+        assert!(nearly_same(&a, &b), "one pixel nudged");
+        let c = image::RgbImage::from_pixel(10, 10, image::Rgb([110, 100, 100]));
+        assert!(!nearly_same(&a, &c), "the whole picture changed");
+        let d = image::RgbImage::from_pixel(9, 10, image::Rgb([100, 100, 100]));
+        assert!(!nearly_same(&a, &d), "another size");
     }
 
     #[test]

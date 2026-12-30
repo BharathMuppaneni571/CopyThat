@@ -14,7 +14,7 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSPasteboard, NSRunningApplication, NSView,
     NSWorkspace,
 };
-use objc2_foundation::NSLocale;
+use objc2_foundation::{NSLocale, NSString, NSUserDefaults};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowHandle(isize);
@@ -113,6 +113,12 @@ pub fn style_popup_window(_window: WindowHandle) {}
 
 /// Never made: winit blurs behind the window live here (see `app.rs`).
 pub struct BehindFeed;
+
+impl BehindFeed {
+    pub fn set_active(&self, _active: bool) {}
+    pub fn pause(&self) {}
+    pub fn resume(&self) {}
+}
 
 /// Only needed for the live glass of extra windows (Windows).
 pub fn own_window_titled(_title: &str) -> Option<WindowHandle> {
@@ -319,11 +325,12 @@ pub fn preferred_ui_languages() -> Vec<String> {
 
 /// `AppleInterfaceStyle` is "Dark" in dark mode and unset in light mode.
 pub fn taskbar_is_light() -> bool {
-    Command::new("defaults")
-        .args(["read", "-g", "AppleInterfaceStyle"])
-        .output()
-        .map(|o| !String::from_utf8_lossy(&o.stdout).contains("Dark"))
-        .unwrap_or(true)
+    // Read from the user defaults in memory: the theme is checked every two
+    // seconds, and running `defaults` each time costs far more.
+    let key = NSString::from_str("AppleInterfaceStyle");
+    !NSUserDefaults::standardUserDefaults()
+        .stringForKey(&key)
+        .is_some_and(|style| style.to_string().contains("Dark"))
 }
 
 pub fn apps_use_light_theme() -> bool {

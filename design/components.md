@@ -162,3 +162,5 @@ List row fills, menus, popovers and preview cards stay solid: they hold content,
 Text (`text`, `text-muted`, `accent-text`, `err`) is adjusted to 4.5:1 on both the pane and a control, with the brightest frost (Windows) or white behind it in dark mode, and the darkest or black in light mode. A picked glass text colour replaces `text` (`text-muted` is that colour mixed 35% toward `surface`) and gets the same adjustment. The slider stops where no text colour would pass any more.
 
 Source: `src/popup_ui.rs` (`header`). A fourth round icon button, left of +: the pin icon, filled `ink` when on. Tooltip "Keep on top" / "Stop keeping on top". Same setting as the switch in Appearance → Window.
+
+Settings → Appearance → Window: Solid or Glass, then (Glass only) a muted line on Windows that glass windows don't show in screenshots or screen sharing, the Opacity slider, and Text color with only the quick picks that reach 4.5:1 on the mode's surface (five light picks in dark mode, five dark ones in light mode). On Windows the live picture comes at most 30 times a second while the window has focus and 4 while it doesn't; closing the popup pauses it.

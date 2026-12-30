@@ -24,6 +24,24 @@ Changed
   Opacity now goes from 10% on Windows, starting at 55%, and from 70% on
   macOS and Linux, starting at 80%; lower saved values move up to that.
 - Buttons, number boxes and divider lines are part of the glass too.
+- Settings → Appearance says on Windows that glass windows don't show in
+  screenshots or screen sharing, right under the Glass switch.
+- The Text color quick picks show only colours that read well in the
+  current mode (light ones in dark mode, dark ones in light mode).
+- The line under Theme says what the picked choice does.
+- On Linux, where most desktops don't blur, glass starts at 88% opacity.
+
+Faster
+- The live glass on Windows does less work: at most 30 pictures a second
+  while CopyThat is in use, 4 a second while another app is in front (a
+  window kept on top, a note), and nearly identical pictures are skipped.
+  Closing the popup pauses the glass instead of stopping it, so opening it
+  again is quicker; after 30 seconds closed it lets go of the screen.
+- macOS reads the light or dark setting from memory instead of running a
+  program every two seconds. Linux reads it once every five seconds
+  instead of up to four times every two.
+- Linux: a window kept on top asks the X server which app is in front
+  instead of starting `xdotool` every second.
 
 Fixed
 - What is selected on glass (a row, the Settings page, picked rows) is a

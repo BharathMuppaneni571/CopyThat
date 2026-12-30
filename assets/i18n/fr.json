@@ -368,5 +368,8 @@
   "Keep on top": "Toujours au premier plan",
   "The window stays open above other apps until you close it. The pin at the top does the same.": "La fenêtre reste ouverte au-dessus des autres apps jusqu’à ce que vous la fermiez. L’épingle en haut fait de même.",
   "Stop keeping on top": "Ne plus garder au premier plan",
-  "Copied": "Copié"
+  "Copied": "Copié",
+  "CopyThat always looks light.": "CopyThat est toujours clair.",
+  "CopyThat always looks dark.": "CopyThat est toujours sombre.",
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Sous Windows, les fenêtres en verre n’apparaissent pas dans les captures d’écran ni le partage d’écran. Les fenêtres opaques, si."
 }

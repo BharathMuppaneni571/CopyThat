@@ -568,6 +568,15 @@ pub fn run(args: EditorArgs) -> Result<(), String> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => start_close = true,
+            // The glass follows at full pace only while the note is in use.
+            Event::WindowEvent {
+                event: WindowEvent::Focused(focused),
+                ..
+            } => {
+                if let Some(feed) = &glass.feed {
+                    feed.set_active(focused);
+                }
+            }
             Event::UserEvent(UserEvent::Command(cmd)) => {
                 let (name, arg) = cmd.split_once(' ').unwrap_or((cmd.as_str(), ""));
                 match name {

@@ -368,5 +368,8 @@
   "Keep on top": "Sempre no topo",
   "The window stays open above other apps until you close it. The pin at the top does the same.": "A janela fica aberta acima de outros apps até você fechá-la. O alfinete no topo faz o mesmo.",
   "Stop keeping on top": "Deixar de manter no topo",
-  "Copied": "Copiado"
+  "Copied": "Copiado",
+  "CopyThat always looks light.": "O CopyThat fica sempre claro.",
+  "CopyThat always looks dark.": "O CopyThat fica sempre escuro.",
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "No Windows, janelas de vidro não aparecem em capturas de tela nem no compartilhamento de tela. As sólidas aparecem."
 }

@@ -368,5 +368,8 @@
   "Keep on top": "ఎల్లప్పుడూ పైన",
   "The window stays open above other apps until you close it. The pin at the top does the same.": "మీరు మూసే వరకు విండో ఇతర యాప్‌ల పైన తెరిచి ఉంటుంది. పైన ఉన్న పిన్ కూడా ఇదే చేస్తుంది.",
   "Stop keeping on top": "పైన ఉంచడం ఆపు",
-  "Copied": "కాపీ అయింది"
+  "Copied": "కాపీ అయింది",
+  "CopyThat always looks light.": "CopyThat ఎల్లప్పుడూ లేత రంగులో ఉంటుంది.",
+  "CopyThat always looks dark.": "CopyThat ఎల్లప్పుడూ ముదురు రంగులో ఉంటుంది.",
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows లో గాజు విండోలు స్క్రీన్‌షాట్‌లలో లేదా స్క్రీన్ షేరింగ్‌లో కనిపించవు. ఘన విండోలు కనిపిస్తాయి."
 }

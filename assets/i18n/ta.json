@@ -368,5 +368,8 @@
   "Keep on top": "எப்போதும் மேலே",
   "The window stays open above other apps until you close it. The pin at the top does the same.": "நீங்கள் மூடும் வரை சாளரம் மற்ற பயன்பாடுகளுக்கு மேலே திறந்திருக்கும். மேலே உள்ள பின்னும் இதையே செய்யும்.",
   "Stop keeping on top": "மேலே வைப்பதை நிறுத்து",
-  "Copied": "நகலெடுக்கப்பட்டது"
+  "Copied": "நகலெடுக்கப்பட்டது",
+  "CopyThat always looks light.": "CopyThat எப்போதும் வெளிர் நிறத்தில் இருக்கும்.",
+  "CopyThat always looks dark.": "CopyThat எப்போதும் அடர் நிறத்தில் இருக்கும்.",
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows-இல் கண்ணாடிச் சாளரங்கள் திரைப்பிடிப்பிலோ திரைப் பகிர்விலோ தெரியாது. திடச் சாளரங்கள் தெரியும்."
 }

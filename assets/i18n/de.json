@@ -368,5 +368,8 @@
   "Keep on top": "Immer im Vordergrund",
   "The window stays open above other apps until you close it. The pin at the top does the same.": "Das Fenster bleibt über anderen Apps geöffnet, bis du es schließt. Die Stecknadel oben macht dasselbe.",
   "Stop keeping on top": "Nicht mehr im Vordergrund halten",
-  "Copied": "Kopiert"
+  "Copied": "Kopiert",
+  "CopyThat always looks light.": "CopyThat ist immer hell.",
+  "CopyThat always looks dark.": "CopyThat ist immer dunkel.",
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Unter Windows erscheinen Glasfenster nicht in Screenshots oder bei der Bildschirmfreigabe. Deckende schon."
 }

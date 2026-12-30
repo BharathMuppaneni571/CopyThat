@@ -592,6 +592,9 @@ pub const KEYS: &[&str] = &[
     "The window stays open above other apps until you close it. The pin at the top does the same.",
     "Stop keeping on top",
     "Copied",
+    "CopyThat always looks light.",
+    "CopyThat always looks dark.",
+    "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.",
 ];
 
 #[cfg(test)]

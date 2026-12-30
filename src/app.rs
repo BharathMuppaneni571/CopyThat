@@ -329,7 +329,11 @@ impl CopyThatApp {
             }
         }
         if !self.visible {
-            self.look_behind(ctx);
+            // Pick up the paused glass where it can; else start it.
+            let resumed = self.behind.as_mut().is_some_and(|b| b.resume(ctx));
+            if !resumed {
+                self.look_behind(ctx);
+            }
         }
         self.ui.on_open(view);
         self.seen_focus = false;
@@ -464,8 +468,8 @@ impl CopyThatApp {
         self.finish_removal();
         if self.visible {
             self.visible = false;
-            if let Some(behind) = &mut self.behind {
-                behind.stop();
+            if let Some(behind) = &self.behind {
+                behind.pause();
             }
             self.ui.about.open = false;
             self.ui.settings_panel.close_preview();
@@ -1917,6 +1921,10 @@ impl eframe::App for CopyThatApp {
         // user moved to, for pasting.
         let focused = ctx.input(|i| i.viewport().focused);
         let was_focused = std::mem::replace(&mut self.has_focus, focused == Some(true));
+        // The glass follows at full pace only while the popup is in use.
+        if let Some(behind) = &self.behind {
+            behind.set_active(self.has_focus);
+        }
         match focused {
             Some(true) => self.seen_focus = true,
             Some(false) if self.store.settings.keep_on_top => {

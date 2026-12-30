@@ -368,5 +368,8 @@
   "Keep on top": "ಯಾವಾಗಲೂ ಮೇಲೆ",
   "The window stays open above other apps until you close it. The pin at the top does the same.": "ನೀವು ಮುಚ್ಚುವವರೆಗೆ ವಿಂಡೋ ಇತರ ಆ್ಯಪ್‌ಗಳ ಮೇಲೆ ತೆರೆದಿರುತ್ತದೆ. ಮೇಲಿನ ಪಿನ್ ಕೂಡ ಇದನ್ನೇ ಮಾಡುತ್ತದೆ.",
   "Stop keeping on top": "ಮೇಲೆ ಇಡುವುದನ್ನು ನಿಲ್ಲಿಸಿ",
-  "Copied": "ನಕಲಿಸಲಾಗಿದೆ"
+  "Copied": "ನಕಲಿಸಲಾಗಿದೆ",
+  "CopyThat always looks light.": "CopyThat ಯಾವಾಗಲೂ ತಿಳಿ ಬಣ್ಣದಲ್ಲಿರುತ್ತದೆ.",
+  "CopyThat always looks dark.": "CopyThat ಯಾವಾಗಲೂ ಗಾಢ ಬಣ್ಣದಲ್ಲಿರುತ್ತದೆ.",
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows ನಲ್ಲಿ ಗಾಜಿನ ವಿಂಡೋಗಳು ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅಥವಾ ಸ್ಕ್ರೀನ್ ಹಂಚಿಕೆಯಲ್ಲಿ ಕಾಣುವುದಿಲ್ಲ. ಘನ ವಿಂಡೋಗಳು ಕಾಣುತ್ತವೆ."
 }

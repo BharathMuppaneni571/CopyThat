@@ -368,5 +368,8 @@
   "Keep on top": "常に手前に表示",
   "The window stays open above other apps until you close it. The pin at the top does the same.": "閉じるまで、ほかのアプリの上に開いたままになります。上のピンでも同じです。",
   "Stop keeping on top": "常に手前に表示をやめる",
-  "Copied": "コピーしました"
+  "Copied": "コピーしました",
+  "CopyThat always looks light.": "CopyThat は常にライト表示です。",
+  "CopyThat always looks dark.": "CopyThat は常にダーク表示です。",
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows では、ガラスのウィンドウはスクリーンショットや画面共有に映りません。不透明のウィンドウは映ります。"
 }

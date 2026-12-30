@@ -368,5 +368,8 @@
   "Keep on top": "সবার ওপরে রাখুন",
   "The window stays open above other apps until you close it. The pin at the top does the same.": "বন্ধ না করা পর্যন্ত উইন্ডো অন্য অ্যাপের ওপরে খোলা থাকে। ওপরের পিনও একই কাজ করে।",
   "Stop keeping on top": "সবার ওপরে রাখা বন্ধ করুন",
-  "Copied": "কপি হয়েছে"
+  "Copied": "কপি হয়েছে",
+  "CopyThat always looks light.": "CopyThat সবসময় হালকা দেখাবে।",
+  "CopyThat always looks dark.": "CopyThat সবসময় গাঢ় দেখাবে।",
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows-এ কাচের উইন্ডো স্ক্রিনশট বা স্ক্রিন শেয়ারে দেখা যায় না। নিরেট উইন্ডো দেখা যায়।"
 }

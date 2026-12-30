@@ -151,6 +151,11 @@ fn wm_class_name(prop: &str) -> Option<String> {
 
 /// The window that currently has keyboard focus.
 pub fn foreground_window() -> Option<WindowHandle> {
+    // Asked of the X server directly: a window kept on top checks this
+    // once a second, and starting a program each time costs far more.
+    if let Some(id) = active_window_x11() {
+        return Some(WindowHandle(id));
+    }
     // xdotool getactivewindow returns the X11 window id.
     let output = Command::new("xdotool")
         .arg("getactivewindow")
@@ -162,6 +167,39 @@ pub fn foreground_window() -> Option<WindowHandle> {
     let s = String::from_utf8_lossy(&output.stdout);
     let id: u64 = s.trim().parse().ok()?;
     Some(WindowHandle(id))
+}
+
+/// The active window as the window manager reports it
+/// (`_NET_ACTIVE_WINDOW`), over one X connection opened on first use.
+/// None where there is no X server or the window manager doesn't say.
+fn active_window_x11() -> Option<u64> {
+    use std::sync::{Mutex, OnceLock};
+    use x11rb::protocol::xproto::AtomEnum;
+    type Asker = Option<(RustConnection, u32, u32)>;
+    static ASKER: OnceLock<Mutex<Asker>> = OnceLock::new();
+    let asker = ASKER.get_or_init(|| {
+        let opened = (|| {
+            let (conn, screen) = x11rb::connect(None).ok()?;
+            let root = conn.setup().roots.get(screen)?.root;
+            let atom = conn
+                .intern_atom(false, b"_NET_ACTIVE_WINDOW")
+                .ok()?
+                .reply()
+                .ok()?
+                .atom;
+            Some((conn, root, atom))
+        })();
+        Mutex::new(opened)
+    });
+    let guard = asker.lock().ok()?;
+    let (conn, root, atom) = guard.as_ref()?;
+    let reply = conn
+        .get_property(false, *root, *atom, AtomEnum::WINDOW, 0, 1)
+        .ok()?
+        .reply()
+        .ok()?;
+    let id = reply.value32()?.next()?;
+    (id != 0).then_some(u64::from(id))
 }
 
 /// Try to bring `window` to the front.
@@ -203,6 +241,12 @@ pub fn style_popup_window(_window: WindowHandle) {}
 /// Never made: winit blurs behind the window where the desktop can (KDE on
 /// Wayland, see `app.rs`); elsewhere the glass is just see-through.
 pub struct BehindFeed;
+
+impl BehindFeed {
+    pub fn set_active(&self, _active: bool) {}
+    pub fn pause(&self) {}
+    pub fn resume(&self) {}
+}
 
 /// Only needed for the live glass of extra windows (Windows).
 pub fn own_window_titled(_title: &str) -> Option<WindowHandle> {

@@ -418,9 +418,18 @@ fn repair_autostart_entry() {
     }
 }
 
-/// Watch the Windows light/dark settings: the taskbar mode picks the tray
-/// icon variant, the app mode restyles the popup. Two registry reads every
-/// 2 s are negligible.
+/// How often the light/dark setting is read. Windows and macOS answer from
+/// memory (registry, user defaults); Linux runs `gsettings` for it, so it
+/// is asked less often there.
+const THEME_CHECK: std::time::Duration = if cfg!(target_os = "linux") {
+    std::time::Duration::from_secs(5)
+} else {
+    std::time::Duration::from_secs(2)
+};
+
+/// Watch the system's light/dark settings: the taskbar mode picks the tray
+/// icon variant, the app mode restyles the popup. On Windows these are two
+/// registry reads; elsewhere both are the same setting, read once.
 fn spawn_theme_watcher(
     initial_taskbar: bool,
     initial_apps: bool,
@@ -432,9 +441,10 @@ fn spawn_theme_watcher(
         .spawn(move || {
             let (mut taskbar, mut apps) = (initial_taskbar, initial_apps);
             loop {
-                std::thread::sleep(std::time::Duration::from_secs(2));
+                std::thread::sleep(THEME_CHECK);
                 let mut changed = false;
                 let now = win32::taskbar_is_light();
+                let taskbar_now = now;
                 if now != taskbar {
                     taskbar = now;
                     changed = true;
@@ -442,7 +452,13 @@ fn spawn_theme_watcher(
                         return;
                     }
                 }
-                let now = dev_theme_override().unwrap_or_else(win32::apps_use_light_theme);
+                let now = dev_theme_override().unwrap_or_else(|| {
+                    if cfg!(target_os = "windows") {
+                        win32::apps_use_light_theme()
+                    } else {
+                        taskbar_now
+                    }
+                });
                 if now != apps {
                     apps = now;
                     changed = true;

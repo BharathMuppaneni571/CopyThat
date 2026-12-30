@@ -152,7 +152,16 @@ pub enum WindowStyle {
 }
 
 /// Glass opacity a new glass window starts with, in percent.
-pub const DEFAULT_GLASS_OPACITY: u8 = if cfg!(target_os = "windows") { 55 } else { 80 };
+/// Windows frosts what is behind the glass and macOS blurs it, so less tint
+/// will do there. Most Linux desktops show it sharp, so the tint starts
+/// stronger to keep the list easy to read.
+pub const DEFAULT_GLASS_OPACITY: u8 = if cfg!(target_os = "windows") {
+    55
+} else if cfg!(target_os = "macos") {
+    80
+} else {
+    88
+};
 
 impl Default for Settings {
     fn default() -> Self {
@@ -1379,7 +1388,14 @@ impl SettingsPanel {
             out.push(SettingsAction::SetTheme(ThemeChoice::ALL[i]));
         }
         ui.add_space(4.0);
-        theme::muted(ui, t("System follows your device's light or dark mode."));
+        theme::muted(
+            ui,
+            t(match s.theme {
+                ThemeChoice::System => "System follows your device's light or dark mode.",
+                ThemeChoice::Light => "CopyThat always looks light.",
+                ThemeChoice::Dark => "CopyThat always looks dark.",
+            }),
+        );
 
         ui.add_space(6.0);
         theme::hairline(ui);
@@ -1473,6 +1489,14 @@ impl SettingsPanel {
             t("Glass lets your desktop show softly through the window."),
         );
         if s.window_style == WindowStyle::Glass {
+            if cfg!(target_os = "windows") {
+                theme::muted(
+                    ui,
+                    t(
+                        "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.",
+                    ),
+                );
+            }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label(t("Opacity"));
@@ -1488,6 +1512,16 @@ impl SettingsPanel {
             });
             theme::muted(ui, t("Lower lets more of the desktop show through."));
             ui.add_space(8.0);
+            // Only the quick picks that can be read in this mode; the others
+            // would be changed to stay readable anyway.
+            let surface = crate::theme::base().surface;
+            let presets: Vec<[u8; 3]> = GLASS_TEXT_PRESETS
+                .iter()
+                .copied()
+                .filter(|&[r, g, b]| {
+                    crate::theme::contrast(egui::Color32::from_rgb(r, g, b), surface) >= 4.5
+                })
+                .collect();
             if let Some(c) = color_row(
                 ui,
                 "glass-text",
@@ -1495,7 +1529,7 @@ impl SettingsPanel {
                 t("Colors are adjusted where needed so text stays readable."),
                 s.glass_text(),
                 crate::theme::base().text,
-                &GLASS_TEXT_PRESETS,
+                &presets,
             ) {
                 out.push(SettingsAction::SetGlassTextColor(c));
             }
@@ -1613,19 +1647,25 @@ impl SettingsPanel {
 
 // ---------------------------------------------------------------- pieces
 
+/// Glass text colours. Settings shows the ones readable in the current
+/// mode: light ones (white, warm white, mint, sky, peach) in dark mode,
+/// dark ones (black, slate, navy, forest, plum) in light mode.
+const GLASS_TEXT_PRESETS: [[u8; 3]; 10] = [
+    [0xFF, 0xFF, 0xFF],
+    [0xF5, 0xF0, 0xE6],
+    [0xB9, 0xF6, 0xCA],
+    [0xBF, 0xDB, 0xFE],
+    [0xFE, 0xD7, 0xAA],
+    [0x00, 0x00, 0x00],
+    [0x33, 0x41, 0x55],
+    [0x1E, 0x3A, 0x8A],
+    [0x14, 0x53, 0x2D],
+    [0x58, 0x1C, 0x87],
+];
+
 /// Quick picks for the primary colour (buttons, selected mode). The
 /// logo's navy and teal are left out on purpose (design rule); the picker
 /// still allows any colour.
-/// Glass text colours: white, warm white, black, slate, mint and sky.
-const GLASS_TEXT_PRESETS: [[u8; 3]; 6] = [
-    [0xFF, 0xFF, 0xFF],
-    [0xF5, 0xF0, 0xE6],
-    [0x00, 0x00, 0x00],
-    [0x33, 0x41, 0x55],
-    [0xB9, 0xF6, 0xCA],
-    [0xBF, 0xDB, 0xFE],
-];
-
 const PRIMARY_PRESETS: [[u8; 3]; 6] = [
     [0x43, 0x38, 0xCA], // indigo
     [0x1D, 0x4E, 0xD8], // blue
@@ -2012,6 +2052,24 @@ mod tests {
                 .unwrap()
                 .contains(r#""theme":"dark""#)
         );
+    }
+
+    #[test]
+    fn glass_text_presets_suit_each_mode() {
+        let readable = |surface: egui::Color32| {
+            GLASS_TEXT_PRESETS
+                .iter()
+                .filter(|&&[r, g, b]| {
+                    theme::contrast(egui::Color32::from_rgb(r, g, b), surface) >= 4.5
+                })
+                .count()
+        };
+        assert_eq!(
+            readable(theme::LIGHT.surface),
+            5,
+            "dark picks in light mode"
+        );
+        assert_eq!(readable(theme::DARK.surface), 5, "light picks in dark mode");
     }
 
     #[test]

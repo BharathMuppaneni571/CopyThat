@@ -368,5 +368,8 @@
   "Keep on top": "എപ്പോഴും മുകളിൽ",
   "The window stays open above other apps until you close it. The pin at the top does the same.": "അടയ്ക്കുന്നതുവരെ വിൻഡോ മറ്റ് ആപ്പുകൾക്ക് മുകളിൽ തുറന്നിരിക്കും. മുകളിലെ പിൻ ഇതുതന്നെ ചെയ്യും.",
   "Stop keeping on top": "മുകളിൽ വയ്ക്കുന്നത് നിർത്തുക",
-  "Copied": "പകർത്തി"
+  "Copied": "പകർത്തി",
+  "CopyThat always looks light.": "CopyThat എപ്പോഴും ഇളം നിറത്തിലായിരിക്കും.",
+  "CopyThat always looks dark.": "CopyThat എപ്പോഴും ഇരുണ്ട നിറത്തിലായിരിക്കും.",
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows-ൽ ഗ്ലാസ് വിൻഡോകൾ സ്ക്രീൻഷോട്ടിലോ സ്ക്രീൻ ഷെയറിങ്ങിലോ കാണില്ല. ഖര വിൻഡോകൾ കാണും."
 }
