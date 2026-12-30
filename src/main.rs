@@ -226,7 +226,7 @@ fn main() {
             // Look: the BreysonLabs "Showcase" style in the Windows app mode
             // (light or dark), Segoe UI, rounded corners + hairline border.
             let light_apps = dev_theme_override().unwrap_or_else(win32::apps_use_light_theme);
-            theme::set_dark(!light_apps);
+            theme::set_dark(!store.settings.theme.is_light(light_apps));
             let (primary, secondary) = store.settings.custom_colors();
             theme::set_custom(primary, secondary);
             theme::set_corners(store.settings.corner_style);

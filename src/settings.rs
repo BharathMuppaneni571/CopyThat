@@ -105,6 +105,8 @@ pub struct Settings {
     /// Apps whose copies are never saved, by name as the system reports it
     /// (matched without regard to case).
     pub ignored_apps: Vec<String>,
+    /// Light or dark look (Settings → Appearance → Theme).
+    pub theme: ThemeChoice,
     /// Solid window or see-through glass (Settings → Appearance → Window).
     pub window_style: WindowStyle,
     /// How opaque the glass is, in percent (theme::GLASS_MIN..=GLASS_MAX).
@@ -117,6 +119,29 @@ pub struct Settings {
     pub keep_on_top: bool,
 }
 
+/// Light, dark, or whatever the system uses.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeChoice {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeChoice {
+    const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    /// Whether to look light, when the system's own mode is `system_light`.
+    pub fn is_light(self, system_light: bool) -> bool {
+        match self {
+            Self::System => system_light,
+            Self::Light => true,
+            Self::Dark => false,
+        }
+    }
+}
+
 /// The popup window's look: solid, or see-through glass.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -127,7 +152,7 @@ pub enum WindowStyle {
 }
 
 /// Glass opacity a new glass window starts with, in percent.
-pub const DEFAULT_GLASS_OPACITY: u8 = 80;
+pub const DEFAULT_GLASS_OPACITY: u8 = if cfg!(target_os = "windows") { 55 } else { 80 };
 
 impl Default for Settings {
     fn default() -> Self {
@@ -151,6 +176,7 @@ impl Default for Settings {
             data_dir: None,
             clear_sensitive_minutes: DEFAULT_CLEAR_SENSITIVE_MINUTES,
             ignored_apps: Vec::new(),
+            theme: ThemeChoice::System,
             window_style: WindowStyle::Solid,
             glass_opacity: DEFAULT_GLASS_OPACITY,
             glass_text_color: None,
@@ -209,6 +235,7 @@ impl Settings {
         if self.hotkey.trim().is_empty() {
             self.hotkey = DEFAULT_HOTKEY.to_string();
         }
+        self.glass_opacity = self.glass_opacity.clamp(theme::GLASS_MIN, theme::GLASS_MAX);
         if self.capture_hotkey.trim().is_empty() {
             self.capture_hotkey = DEFAULT_CAPTURE_HOTKEY.to_string();
         }
@@ -288,8 +315,10 @@ impl Settings {
 // Sidebar (General / Capture / Storage / Hotkeys) plus a content pane, in
 // the design's style: segmented control, switches, spinners, banners.
 
+use crate::behind::Behind;
 use crate::hotkey::Slot;
 use crate::i18n::{t, tf};
+use crate::platform::{self, WindowHandle};
 use crate::theme;
 
 /// Actions the settings panel asks the app to perform.
@@ -329,6 +358,7 @@ pub enum SettingsAction {
     SetClearSensitiveMinutes(u32),
     /// The apps whose copies are never saved.
     SetIgnoredApps(Vec<String>),
+    SetTheme(ThemeChoice),
     SetWindowStyle(WindowStyle),
     /// Glass opacity in percent.
     SetGlassOpacity(u8),
@@ -431,6 +461,51 @@ struct StoragePreview {
     /// Fit-to-window zoom from the last frame, for the percent label.
     fit: f32,
     deletable: bool,
+    glass: PreviewGlass,
+}
+
+/// The preview window's own glass and title bar.
+#[derive(Default)]
+struct PreviewGlass {
+    window: Option<WindowHandle>,
+    behind: Option<Behind>,
+    /// The mode it was made for.
+    dark: Option<bool>,
+    /// The title bar's colours as last set.
+    bar: Option<[[u8; 3]; 2]>,
+    /// Frames spent looking for the window.
+    looked: u8,
+}
+
+impl PreviewGlass {
+    /// Keep up with the theme and with what is behind the window.
+    fn update(&mut self, ctx: &egui::Context, title: &str) {
+        if self.window.is_none() && self.looked < 20 {
+            // It exists from the end of its first frame.
+            self.window = platform::own_window_titled(title);
+            self.looked += 1;
+            ctx.request_repaint();
+        }
+        let Some(window) = self.window else { return };
+        let c = theme::p();
+        if self.dark != Some(c.dark) {
+            self.dark = Some(c.dark);
+            self.behind = None;
+        }
+        if theme::glass().is_none() {
+            self.behind = None;
+        } else {
+            self.behind
+                .get_or_insert_with(|| Behind::watch(ctx, window))
+                .take(ctx);
+        }
+        let top = self.behind.as_ref().and_then(Behind::top);
+        let bar = [theme::rgb(top.unwrap_or(c.surface)), theme::rgb(c.text)];
+        if self.bar != Some(bar) {
+            self.bar = Some(bar);
+            platform::set_title_bar(window, bar[0], bar[1]);
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -628,6 +703,7 @@ impl SettingsPanel {
             zoom: None,
             fit: 1.0,
             deletable: f.name != crate::store::HISTORY_FILE,
+            glass: PreviewGlass::default(),
         });
     }
 
@@ -646,8 +722,12 @@ impl SettingsPanel {
             .input(|i| i.viewport().monitor_size)
             .unwrap_or(egui::vec2(1280.0, 800.0));
         let size = monitor * 0.8;
+        let title = format!("CopyThat — {}", p.name);
+        let new_mode = p.glass.dark != Some(c.dark);
+        p.glass.update(ctx, &title);
+        let behind = p.glass.behind.as_ref().and_then(Behind::picture);
         let builder = egui::ViewportBuilder::default()
-            .with_title(format!("CopyThat — {}", p.name))
+            .with_title(title)
             .with_inner_size(size)
             .with_position(((monitor - size) * 0.5).to_pos2())
             .with_min_inner_size(egui::vec2(420.0, 300.0))
@@ -664,8 +744,26 @@ impl SettingsPanel {
                 {
                     close = true;
                 }
+                if new_mode {
+                    // The title bar's buttons, too.
+                    let mode = if c.dark {
+                        egui::SystemTheme::Dark
+                    } else {
+                        egui::SystemTheme::Light
+                    };
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::SetTheme(mode));
+                }
+                if behind.is_some() {
+                    let pane = theme::glass_pane(ui.max_rect(), 0, behind, &c);
+                    ui.painter().add(pane);
+                }
                 egui::Frame::new()
-                    .fill(c.surface)
+                    .fill(if behind.is_some() {
+                        egui::Color32::TRANSPARENT
+                    } else {
+                        c.surface
+                    })
                     .inner_margin(egui::Margin::same(12))
                     .show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
@@ -772,7 +870,7 @@ impl SettingsPanel {
                             }
                             PreviewBody::Text(text) => {
                                 egui::Frame::new()
-                                    .fill(c.card)
+                                    .fill(theme::control_fill(&c, c.card))
                                     .corner_radius(egui::CornerRadius::same(theme::panel_radius()))
                                     .inner_margin(egui::Margin::same(8))
                                     .show(ui, |ui| {
@@ -1042,7 +1140,7 @@ impl SettingsPanel {
         if let Some(usage) = d.disk_usage {
             let c = theme::p();
             egui::Frame::new()
-                .fill(c.accent_soft)
+                .fill(theme::selected_fill(&c, c.accent_soft))
                 .stroke(egui::Stroke::new(1.0, c.accent.gamma_multiply(0.45)))
                 .corner_radius(egui::CornerRadius::same(theme::control_radius()))
                 .inner_margin(egui::Margin::symmetric(12, 5))
@@ -1082,7 +1180,7 @@ impl SettingsPanel {
                 let mut open = false;
 
                 egui::Frame::new()
-                    .fill(c.card)
+                    .fill(theme::control_fill(&c, c.card))
                     .corner_radius(egui::CornerRadius::same(theme::panel_radius()))
                     .inner_margin(egui::Margin::symmetric(10, 8))
                     .show(ui, |ui| {
@@ -1271,6 +1369,21 @@ impl SettingsPanel {
         let (primary, secondary) = s.custom_colors();
         let base = crate::theme::base();
 
+        theme::section_title(ui, t("Theme"));
+        let labels = [t("System"), t("Light"), t("Dark")];
+        let current = ThemeChoice::ALL
+            .iter()
+            .position(|&c| c == s.theme)
+            .unwrap_or(0);
+        if let Some(i) = theme::segmented(ui, "theme", &labels, current) {
+            out.push(SettingsAction::SetTheme(ThemeChoice::ALL[i]));
+        }
+        ui.add_space(4.0);
+        theme::muted(ui, t("System follows your device's light or dark mode."));
+
+        ui.add_space(6.0);
+        theme::hairline(ui);
+        ui.add_space(6.0);
         theme::section_title(ui, t("Colors"));
         if let Some(c) = color_row(
             ui,
@@ -1379,7 +1492,7 @@ impl SettingsPanel {
                 ui,
                 "glass-text",
                 t("Text color"),
-                t("Pick a color that stays readable over your desktop."),
+                t("Colors are adjusted where needed so text stays readable."),
                 s.glass_text(),
                 crate::theme::base().text,
                 &GLASS_TEXT_PRESETS,
@@ -1671,14 +1784,14 @@ fn sidebar(ui: &mut egui::Ui, current: SettingsPage) -> Option<SettingsPage> {
     let painter = ui.painter();
     for (i, (rect, resp)) in rows.iter().enumerate() {
         if i != selected && resp.hovered() {
-            painter.rect_filled(*rect, radius, c.card_hover);
+            painter.rect_filled(*rect, radius, theme::control_fill(&c, c.card_hover));
         }
     }
-    painter.rect_filled(pill, radius, c.surface);
+    painter.rect_filled(pill, radius, theme::selected_fill(&c, c.surface));
     painter.rect_stroke(
         pill,
         radius,
-        egui::Stroke::new(1.0, c.border),
+        egui::Stroke::new(1.0, theme::control_fill(&c, c.border)),
         egui::StrokeKind::Inside,
     );
     let mut clicked = None;
@@ -1884,6 +1997,24 @@ mod tests {
     }
 
     #[test]
+    fn theme_follows_the_system_unless_picked() {
+        let old: Settings = serde_json::from_str(r#"{"hotkey":"Ctrl+Shift+V"}"#).unwrap();
+        assert_eq!(old.theme, ThemeChoice::System);
+        for system in [true, false] {
+            assert_eq!(ThemeChoice::System.is_light(system), system);
+            assert!(ThemeChoice::Light.is_light(system));
+            assert!(!ThemeChoice::Dark.is_light(system));
+        }
+        let s: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(s.theme, ThemeChoice::Dark);
+        assert!(
+            serde_json::to_string(&s)
+                .unwrap()
+                .contains(r#""theme":"dark""#)
+        );
+    }
+
+    #[test]
     fn window_style_and_keep_on_top_default_and_round_trip() {
         let old: Settings = serde_json::from_str(r#"{"hotkey":"Ctrl+Shift+V"}"#).unwrap();
         assert_eq!(old.window_style, WindowStyle::Solid);
@@ -1918,11 +2049,13 @@ mod tests {
         let mut s = Settings {
             hotkey: "  ".into(),
             max_entries: 3,
+            glass_opacity: 1,
             ..Settings::default()
         };
         s.sanitize();
         assert_eq!(s.hotkey, DEFAULT_HOTKEY);
         assert_eq!(s.max_entries, MIN_MAX_ENTRIES);
+        assert_eq!(s.glass_opacity, theme::GLASS_MIN);
     }
 
     #[test]

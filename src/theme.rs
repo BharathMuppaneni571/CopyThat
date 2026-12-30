@@ -45,6 +45,9 @@ pub struct Palette {
     pub accent_text: Color32,
     /// Pinned row tint (`--accent-soft`, flattened over `surface` in dark).
     pub accent_soft: Color32,
+    /// On glass, [`Self::accent_soft`] as a see-through tint (see
+    /// [`selected_fill`]).
+    pub glass_tint: Color32,
     /// Hairlines, card and window outlines (`--border-subtle`).
     pub border: Color32,
     /// Toggle track when off, outlined buttons (`--border-strong`).
@@ -77,6 +80,7 @@ pub const LIGHT: Palette = Palette {
     accent: hex(0x0B8A4A),
     accent_text: hex(0x087A40),
     accent_soft: hex(0xEBF6F1),
+    glass_tint: Color32::TRANSPARENT,
     border: hex(0xE8E8ED),
     border_strong: hex(0xD2D2D7),
     border_active: hex(0xB0B0B8),
@@ -100,6 +104,7 @@ pub const DARK: Palette = Palette {
     accent: hex(0x34C77B),
     accent_text: hex(0x34C77B),
     accent_soft: hex(0x20372D),
+    glass_tint: Color32::TRANSPARENT,
     border: hex(0x2A2A2D),
     border_strong: hex(0x3A3A3D),
     border_active: hex(0x56565B),
@@ -157,10 +162,14 @@ fn recompute() {
         unpack(CUSTOM_PRIMARY.load(Ordering::Relaxed)),
         unpack(CUSTOM_SECONDARY.load(Ordering::Relaxed)),
     );
-    if glass().is_some()
-        && let Some(rgb) = unpack(GLASS_TEXT.load(Ordering::Relaxed))
-    {
-        apply_glass_text(&mut palette, rgb);
+    if let Some(opacity) = glass() {
+        let picked = unpack(GLASS_TEXT.load(Ordering::Relaxed));
+        apply_glass(
+            &mut palette,
+            opacity,
+            picked,
+            FROSTED.load(Ordering::Relaxed),
+        );
     }
     if let Ok(mut g) = CURRENT.write() {
         *g = palette;
@@ -349,9 +358,16 @@ static CORNERS: AtomicU8 = AtomicU8::new(0);
 /// Glass window style: how opaque the window's tint is, in percent.
 /// 0 = solid (Settings → Appearance → Window).
 static GLASS: AtomicU8 = AtomicU8::new(0);
-/// Limits of the tint opacity: below the minimum, text over a busy desktop
-/// gets hard to read.
-pub const GLASS_MIN: u8 = 50;
+/// Below this tint opacity no text colour reaches 4.5:1 in dark mode over a
+/// white window, when what is behind shows as it is.
+const SEE_THROUGH_MIN: u8 = 70;
+/// Limits of the tint opacity. On Windows what is behind is a picture that
+/// [`frost`] keeps away from the text's brightness, so far less tint will do.
+pub const GLASS_MIN: u8 = if cfg!(target_os = "windows") {
+    10
+} else {
+    SEE_THROUGH_MIN
+};
 pub const GLASS_MAX: u8 = 95;
 
 /// Solid window (None) or glass with this tint opacity in percent.
@@ -374,17 +390,87 @@ pub fn set_glass_text(rgb: Option<[u8; 3]>) {
     recompute();
 }
 
-/// Text in the user's glass colour: the main text as picked, secondary
-/// text the same colour a little toward the window's tint.
-fn apply_glass_text(p: &mut Palette, rgb: Color32) {
-    p.text = rgb;
-    p.text_muted = mix(rgb, p.surface, 0.35);
+/// Make the palette readable on glass whatever is behind the window: over a
+/// white window in dark mode, over a black one in light mode. `picked` is
+/// the user's text colour; secondary text is the same colour a little toward
+/// the window's tint. Colours move only as far as they need to, and stay
+/// readable on the solid surfaces (menus, cards) too.
+fn apply_glass(p: &mut Palette, opacity: u8, picked: Option<Color32>, frosted: bool) {
+    if let Some(rgb) = picked {
+        p.text = rgb;
+        p.text_muted = mix(rgb, p.surface, 0.35);
+    }
+    // The window's own end of the range, and the other one.
+    let (own_end, extreme) = if p.dark {
+        (Color32::BLACK, Color32::WHITE)
+    } else {
+        (Color32::WHITE, Color32::BLACK)
+    };
+    let behind = if frosted {
+        mix(own_end, extreme, frost_depth(opacity, p.dark) / 255.0)
+    } else {
+        extreme
+    };
+    let mut pane = mix(behind, p.surface, f32::from(opacity) / 100.0);
+    if p.dark && frosted {
+        pane = mix(pane, Color32::WHITE, sheen_strength(true));
+    }
+    // Fields and tabs add a wash of the text colour, at most white or black.
+    let field = mix(pane, extreme, wash_strength(p.dark));
+    // The selection is tinted glass: the accent, deepened in dark mode and
+    // paled in light mode so text reads on it, and strong enough to stay
+    // clean over other colours; weaker only where text needs it.
+    let (tone, mut strength) = if p.dark {
+        (mix(p.accent, Color32::BLACK, 0.35), 0.65_f32)
+    } else {
+        (mix(p.accent, Color32::WHITE, 0.68), 0.70)
+    };
+    p.glass_tint = tone.gamma_multiply(strength);
+    while strength > 0.0
+        && [pane, field]
+            .iter()
+            .any(|&bg| contrast(extreme, over(bg, p.glass_tint)) < 4.5)
+    {
+        strength = (strength - 0.02).max(0.0);
+        p.glass_tint = tone.gamma_multiply(strength);
+    }
+    let tinted = [over(pane, p.glass_tint), over(field, p.glass_tint)];
+    let all = [
+        p.surface,
+        p.card,
+        p.accent_soft,
+        pane,
+        field,
+        tinted[0],
+        tinted[1],
+    ];
+    p.text = ensure_contrast(p.text, &all, 4.5);
+    p.text_muted = ensure_contrast(p.text_muted, &all, 4.5);
+    p.accent_text = ensure_contrast(p.accent_text, &all, 4.5);
+    p.err = ensure_contrast(p.err, &all, 4.5);
+    p.accent = ensure_contrast(p.accent, &all, 3.0);
 }
 
+/// There is a [`frost`]ed picture behind the glass.
+static FROSTED: AtomicBool = AtomicBool::new(false);
+
+pub fn is_frosted() -> bool {
+    FROSTED.load(Ordering::Relaxed)
+}
+
+/// Without the picture the tint is kept strong enough for text on its own.
+/// Call [`apply_visuals`] afterwards.
+pub fn set_frosted(on: bool) {
+    FROSTED.store(on, Ordering::Relaxed);
+    recompute();
+}
+
+/// The glass tint's opacity in percent while the window is drawn as glass.
 pub fn glass() -> Option<u8> {
     match GLASS.load(Ordering::Relaxed) {
         0 => None,
-        v => Some(v),
+        v if FROSTED.load(Ordering::Relaxed) => Some(v),
+        v => Some(v.max(SEE_THROUGH_MIN)),
     }
 }
 
@@ -397,14 +483,168 @@ pub fn window_fill(c: &Palette) -> Color32 {
     }
 }
 
-/// The window's outline. In the glass style a light edge, like the rim of
-/// a pane of glass, in both modes.
+/// The window's outline. In the glass style a dark hairline, so the pane
+/// keeps its shape over a white desktop; [`glass_rim`] adds the light.
 pub fn window_edge(c: &Palette) -> Color32 {
     match glass() {
         None => c.border_strong,
-        Some(_) if c.dark => Color32::from_white_alpha(38),
-        Some(_) => Color32::from_white_alpha(150),
+        Some(_) => Color32::from_black_alpha(if c.dark { 120 } else { 45 }),
     }
+}
+
+/// The light on a pane of glass: a thin line just inside the window's
+/// outline, bright along the top edge and fading down the sides, as if lit
+/// from above.
+pub fn glass_rim(painter: &egui::Painter, window: Rect, dark: bool) {
+    let rect = window.shrink(1.5);
+    let radius = f32::from(window_radius().saturating_sub(1));
+    let mut points = Vec::new();
+    egui::epaint::tessellator::path::rounded_rectangle(
+        &mut points,
+        egui::epaint::RoundedRect::new(rect, radius),
+    );
+    let (top, bottom) = if dark { (0.34, 0.07) } else { (0.95, 0.30) };
+    let stroke = egui::epaint::PathStroke::new_uv(1.0, move |bounds, at| {
+        let y = ((at.y - bounds.top()) / bounds.height().max(1.0)).clamp(0.0, 1.0);
+        Color32::WHITE.gamma_multiply(egui::lerp(top..=bottom, y))
+    });
+    painter.add(egui::epaint::PathShape::closed_line(points, stroke));
+}
+
+/// Frost a picture of what is behind the window: soft enough that no shape
+/// or word is left to read, with livelier colours, and exposed like a photo:
+/// a bright scene is toned down and a dark one brought up in dark mode (the
+/// other way round in light mode), so the glass always shows and text over
+/// it stays readable.
+pub fn frost(behind: &image::RgbImage, dark: bool) -> image::RgbImage {
+    const SIGMA: f32 = 4.0;
+    const SATURATION: f32 = 1.5;
+    /// A plain dark desktop must not turn into bright noise.
+    const MAX_GAIN: f32 = 2.5;
+    let mut img = image::imageops::fast_blur(behind, SIGMA);
+    // How far a channel is from the window's own end of the range.
+    let depth = |v: f32| if dark { v } else { 255.0 - v }.clamp(0.0, 255.0);
+    let mut deepest = 1.0_f32;
+    let mut livelier = Vec::with_capacity(img.len() / 3);
+    for px in img.pixels() {
+        let [r, g, b] = px.0.map(f32::from);
+        let grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let px = [r, g, b].map(|v| depth(grey + (v - grey) * SATURATION));
+        deepest = px.into_iter().fold(deepest, f32::max);
+        livelier.push(px);
+    }
+    let gain = (FROST_DEPTH / deepest).min(MAX_GAIN);
+    for (px, depths) in img.pixels_mut().zip(livelier) {
+        px.0 = depths.map(|d| depth(d * gain).round() as u8);
+    }
+    img
+}
+
+/// How far from the window's own end of the range (black in dark mode,
+/// white in light mode) a [`frost`]ed channel may go.
+const FROST_DEPTH: f32 = 112.0;
+
+/// [`FROST_DEPTH`] as drawn under a tint of `opacity` percent. In dark mode
+/// a light tint leaves less of the window's own dark, so the picture is
+/// dimmed to keep the pane no brighter than white text can stand.
+fn frost_depth(opacity: u8, dark: bool) -> f32 {
+    const BRIGHTEST_PANE: f32 = 78.0;
+    if !dark {
+        return FROST_DEPTH;
+    }
+    let tint = f32::from(opacity) / 100.0;
+    let own = f32::from(DARK.surface.r()) * tint;
+    ((BRIGHTEST_PANE - own) / (1.0 - tint))
+        .min(FROST_DEPTH)
+        .floor()
+}
+
+/// The light falling on the pane, as an opacity of white at its top edge.
+fn sheen_strength(dark: bool) -> f32 {
+    if dark { 0.11 } else { 0.30 }
+}
+
+/// The glass window's background, back to front: the frosted picture, the
+/// tint, and light that fades from the top edge down, so it reads as a pane
+/// of glass even over a plain dark desktop. Without a picture only the tint:
+/// the light would cost text too much contrast over a white desktop.
+/// `radius` is the window's own corner radius (0 with a system frame).
+pub fn glass_pane(
+    rect: Rect,
+    radius: u8,
+    behind: Option<egui::TextureId>,
+    c: &Palette,
+) -> egui::Shape {
+    let corner = CornerRadius::same(radius);
+    let mut layers = Vec::new();
+    if let Some(id) = behind {
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        // The picture is drawn multiplied by this grey.
+        let depth = frost_depth(glass().unwrap_or(GLASS_MAX), c.dark);
+        let dim = Color32::from_gray((255.0 * depth / FROST_DEPTH).round() as u8);
+        layers.push(
+            egui::epaint::RectShape::filled(rect, corner, dim)
+                .with_texture(id, whole)
+                .into(),
+        );
+    }
+    layers.push(egui::Shape::rect_filled(rect, corner, window_fill(c)));
+    if behind.is_none() {
+        return egui::Shape::Vec(layers);
+    }
+    let lit = rect.shrink(1.0);
+    let mut points = Vec::new();
+    let radius = f32::from(radius.saturating_sub(1));
+    egui::epaint::tessellator::path::rounded_rectangle(
+        &mut points,
+        egui::epaint::RoundedRect::new(lit, radius),
+    );
+    let mut sheen = egui::Mesh::default();
+    for at in &points {
+        let y = (at.y - lit.top()) / lit.height().max(1.0);
+        let light = sheen_strength(c.dark) * (1.0 - y);
+        sheen.colored_vertex(*at, Color32::WHITE.gamma_multiply(light));
+    }
+    for i in 2..points.len() as u32 {
+        sheen.add_triangle(0, i - 1, i);
+    }
+    layers.push(egui::Shape::mesh(sheen));
+    egui::Shape::Vec(layers)
+}
+
+/// What [`glass_pane`] makes of one [`frost`]ed colour, `y` of the way
+/// down the window (0 to 1).
+pub fn pane_color(frosted: Color32, y: f32) -> Color32 {
+    let c = p();
+    let opacity = glass().unwrap_or(100);
+    if opacity >= 100 {
+        return c.surface;
+    }
+    let dimmed = mix(
+        Color32::BLACK,
+        frosted,
+        frost_depth(opacity, c.dark) / FROST_DEPTH,
+    );
+    let tinted = mix(dimmed, c.surface, f32::from(opacity) / 100.0);
+    mix(tinted, Color32::WHITE, sheen_strength(c.dark) * (1.0 - y))
+}
+
+/// The average of some opaque colours (black for none).
+pub fn average(colors: impl Iterator<Item = Color32>) -> Color32 {
+    let (mut sum, mut n) = ([0_u32; 3], 0);
+    for c in colors {
+        for (s, v) in sum.iter_mut().zip([c.r(), c.g(), c.b()]) {
+            *s += u32::from(v);
+        }
+        n += 1;
+    }
+    let [r, g, b] = sum.map(|s| (s / n.max(1)) as u8);
+    Color32::from_rgb(r, g, b)
+}
+
+/// How strong the wash of text colour on a glass field is.
+fn wash_strength(dark: bool) -> f32 {
+    if dark { 0.10 } else { 0.07 }
 }
 
 /// The fill of a control's track or field (tabs, search). In the glass
@@ -413,8 +653,28 @@ pub fn window_edge(c: &Palette) -> Color32 {
 pub fn control_fill(c: &Palette, solid: Color32) -> Color32 {
     match glass() {
         None => solid,
-        Some(_) => c.text.gamma_multiply(if c.dark { 0.10 } else { 0.07 }),
+        Some(_) => c.text.gamma_multiply(wash_strength(c.dark)),
     }
+}
+
+/// The fill of what is selected (a row, a Settings page). In the glass
+/// style a see-through tint of the accent, so the pane still shows.
+pub fn selected_fill(c: &Palette, solid: Color32) -> Color32 {
+    match glass() {
+        None => solid,
+        Some(_) => c.glass_tint,
+    }
+}
+
+/// The see-through `fill` drawn over the opaque `bg`.
+fn over(bg: Color32, fill: Color32) -> Color32 {
+    let left = 1.0 - f32::from(fill.a()) / 255.0;
+    let l = |b: u8, f: u8| (f32::from(b) * left).round() as u8 + f;
+    Color32::from_rgb(
+        l(bg.r(), fill.r()),
+        l(bg.g(), fill.g()),
+        l(bg.b(), fill.b()),
+    )
 }
 
 /// `color` (opaque) at `percent` opacity.
@@ -592,6 +852,7 @@ pub fn apply_visuals(ctx: &egui::Context) {
     };
     ctx.set_theme(pref);
     v.override_text_color = Some(c.text);
+    v.weak_text_color = Some(c.text_muted); // placeholders
     v.panel_fill = c.surface;
     v.window_fill = c.surface;
     v.faint_bg_color = c.card;
@@ -716,18 +977,41 @@ pub fn raised_fill(c: &Palette) -> Color32 {
     if c.dark { c.card_hover } else { c.surface }
 }
 
-/// `rect` filled with `color` fading in from transparent at its left edge:
-/// text under it trails off instead of being cut.
-pub fn fade_in_from_left(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let mut mesh = egui::Mesh::default();
-    let clear = color.gamma_multiply(0.0);
-    mesh.colored_vertex(rect.left_top(), clear);
-    mesh.colored_vertex(rect.right_top(), color);
-    mesh.colored_vertex(rect.right_bottom(), color);
-    mesh.colored_vertex(rect.left_bottom(), clear);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    painter.add(egui::Shape::mesh(mesh));
+/// Let what was painted after `first` trail off to nothing over the `width`
+/// before `right`, whatever is behind it.
+pub fn trail_off(painter: &egui::Painter, first: egui::layers::ShapeIdx, right: f32, width: f32) {
+    const STEPS: usize = 8;
+    let step = width / STEPS as f32;
+    painter.ctx().graphics_mut(|g| {
+        let list = g.entry(painter.layer_id());
+        for i in first.0 + 1..list.next_idx().0 {
+            let mut slices = Vec::new();
+            list.mutate_shape(egui::layers::ShapeIdx(i), |s| {
+                let clip = s.clip_rect;
+                if s.shape.visual_bounding_rect().right() <= right - width {
+                    return;
+                }
+                s.clip_rect.max.x = clip.right().min(right - width);
+                for n in 0..STEPS {
+                    let left = right - width + step * n as f32;
+                    let slice = Rect::everything_right_of(left).with_max_x(left + step);
+                    let mut shape = s.shape.clone();
+                    let show = 1.0 - (n as f32 + 0.5) / STEPS as f32;
+                    if let egui::Shape::Text(text) = &mut shape {
+                        text.opacity_factor *= show;
+                    } else {
+                        egui::epaint::shape_transform::adjust_colors(&mut shape, move |c| {
+                            *c = c.gamma_multiply(show);
+                        });
+                    }
+                    slices.push((clip.intersect(slice), shape));
+                }
+            });
+            for (clip, shape) in slices {
+                list.add(clip, shape);
+            }
+        }
+    });
 }
 
 /// `[r, g, b]` of a colour, for the Windows 11 window border.
@@ -764,7 +1048,9 @@ pub fn muted(ui: &mut Ui, text: impl Into<String>) {
 
 pub fn hairline(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, p().border);
+    let c = p();
+    ui.painter()
+        .rect_filled(rect, 0.0, control_fill(&c, c.border));
 }
 
 // ---------------------------------------------------------------- buttons
@@ -792,7 +1078,7 @@ pub fn secondary_button(text: &str) -> PressButton {
     let c = p();
     PressButton(
         egui::Button::new(egui::RichText::new(text.to_string()).color(c.text))
-            .fill(c.surface)
+            .fill(control_fill(&c, c.surface))
             .stroke(Stroke::new(1.0, c.border_strong))
             .corner_radius(CornerRadius::same(control_radius()))
             .min_size(vec2(0.0, 32.0)),
@@ -1117,7 +1403,10 @@ pub fn segmented(ui: &mut Ui, id_salt: &str, labels: &[&str], selected: usize) -
         segments.push((r, *label, resp));
     }
     if let Some(r) = hover_fill {
-        painter.rect_filled(r, radius, c.card_hover);
+        // Lighter on glass, where the track is already a wash.
+        let on_track = glass().map_or(1.0, |_| 0.4);
+        let fill = control_fill(&c, c.card_hover).gamma_multiply(on_track);
+        painter.rect_filled(r, radius, fill);
     }
     // Every label is drawn twice: plain on the track, then in on-ink colour
     // clipped to the block. A label changes colour exactly where the block
@@ -1226,7 +1515,7 @@ fn spinner_impl(
     let c = p();
     let mut changed = false;
     let frame = egui::Frame::new()
-        .fill(c.surface)
+        .fill(control_fill(&c, c.surface))
         .stroke(Stroke::new(1.0, c.border_active))
         .corner_radius(CornerRadius::same(panel_radius()))
         .inner_margin(Margin::symmetric(10, 2));
@@ -1353,9 +1642,9 @@ pub fn icon_button_at(
     if selected {
         painter.rect_filled(shape, corner, c.ink);
     } else if pressed {
-        painter.rect_filled(shape, corner, c.border);
+        painter.rect_filled(shape, corner, control_fill(&c, c.border));
     } else if resp.hovered() {
-        painter.rect_filled(shape, corner, c.card_hover);
+        painter.rect_filled(shape, corner, control_fill(&c, c.card_hover));
     }
     if resp.has_focus() {
         focus_ring(ui, rect, control_radius());
@@ -1933,13 +2222,80 @@ mod tests {
         set_glass(None);
         assert_eq!(window_fill(&c), c.surface);
         assert_eq!(control_fill(&c, c.card), c.card);
-        set_glass(Some(70));
-        assert_eq!(window_fill(&c).a(), 179, "70% of 255");
+        set_glass(Some(80));
+        assert_eq!(window_fill(&c).a(), 204, "80% of 255");
         assert!(control_fill(&c, c.card).a() < 40);
-        set_glass(Some(10));
+        set_glass(Some(1));
+        assert_eq!(glass(), Some(SEE_THROUGH_MIN), "readable without a picture");
+        set_frosted(true);
         assert_eq!(glass(), Some(GLASS_MIN), "clamped to stay readable");
+        set_frosted(false);
         set_glass(None);
         assert_eq!(glass(), None);
+    }
+
+    #[test]
+    fn frost_blurs_shapes_and_keeps_plain_colours() {
+        // One-pixel stripes, like text behind the window, turn to even grey.
+        let stripes = image::RgbImage::from_fn(60, 60, |x, _| {
+            image::Rgb([if x % 2 == 0 { 255 } else { 0 }; 3])
+        });
+        let px = |img: &image::RgbImage, dark| frost(img, dark).get_pixel(10, 10).0;
+        let near = |got: [u8; 3], want: u8| {
+            assert!(got.iter().all(|v| v.abs_diff(want) <= 6), "{got:?} {want}");
+        };
+        let stripes = frost(&stripes, true);
+        let (a, b) = (stripes.get_pixel(30, 30).0, stripes.get_pixel(31, 30).0);
+        assert!(a[0].abs_diff(b[0]) <= 4, "{a:?} {b:?}");
+        let plain = |v| image::RgbImage::from_pixel(20, 20, image::Rgb([v; 3]));
+        // White is toned down under light text, black under dark text.
+        near(px(&plain(255), true), 112);
+        near(px(&plain(0), false), 255 - 112);
+        // A dark desktop is brought up, but not without limit.
+        near(px(&plain(30), true), 75);
+        near(px(&plain(0), true), 0);
+    }
+
+    /// Text on glass must be readable with the worst thing behind it, at
+    /// every opacity on offer and for any colour the user picks.
+    #[test]
+    fn glass_text_is_readable_over_any_desktop() {
+        let picks = [
+            None,
+            Some(0xFFFFFF),
+            Some(0x000000),
+            Some(0xB9F6CA),
+            Some(0x808080),
+        ];
+        let ways = [(true, 10), (false, SEE_THROUGH_MIN)];
+        for (base, (frosted, min)) in [LIGHT, DARK].into_iter().flat_map(|b| ways.map(|w| (b, w))) {
+            for (opacity, pick) in (min..=GLASS_MAX).flat_map(|o| picks.map(|p| (o, p))) {
+                let mut c = base;
+                apply_glass(&mut c, opacity, pick.map(hex), frosted);
+                let what = format!("dark={} {frosted} {opacity}% {pick:06X?}", c.dark);
+                assert_readable(&c, &what);
+                for v in [0u8, 255] {
+                    let v = match (frosted, c.dark) {
+                        (false, _) => v,
+                        (true, true) => v.min(frost_depth(opacity, true) as u8),
+                        (true, false) => v.max(255 - 112),
+                    };
+                    let tinted = mix(Color32::from_gray(v), c.surface, f32::from(opacity) / 100.0);
+                    let sheen = if frosted { sheen_strength(c.dark) } else { 0.0 };
+                    let lit = mix(tinted, Color32::WHITE, sheen);
+                    for pane in [tinted, lit] {
+                        let washed = mix(pane, c.text, wash_strength(c.dark));
+                        let tint = |bg| over(bg, c.glass_tint);
+                        for bg in [pane, washed, tint(pane), tint(washed)] {
+                            assert!(contrast(c.text, bg) >= 4.5, "{what}: text");
+                            assert!(contrast(c.text_muted, bg) >= 4.5, "{what}: muted");
+                            assert!(contrast(c.accent_text, bg) >= 4.5, "{what}: accent");
+                            assert!(contrast(c.err, bg) >= 4.5, "{what}: err");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -111,6 +111,24 @@ pub fn shell_open(target: &str) -> Result<(), String> {
 
 pub fn style_popup_window(_window: WindowHandle) {}
 
+/// Never made: winit blurs behind the window live here (see `app.rs`).
+pub struct BehindFeed;
+
+/// Only needed for the live glass of extra windows (Windows).
+pub fn own_window_titled(_title: &str) -> Option<WindowHandle> {
+    None
+}
+
+/// The system draws its own title bars.
+pub fn set_title_bar(_window: WindowHandle, _bar: [u8; 3], _text: [u8; 3]) {}
+
+pub fn watch_behind(
+    _window: WindowHandle,
+    _send: impl Fn(image::RgbImage) + Send + 'static,
+) -> Option<BehindFeed> {
+    None
+}
+
 /// Strings go in as `argv`, never into the script text.
 fn osascript(script: &[&str], args: &[&str]) -> bool {
     let mut cmd = Command::new("osascript");

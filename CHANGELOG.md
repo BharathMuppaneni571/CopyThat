@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.0.13 — Live glass everywhere and a Theme switch
+
+Added
+- Theme, in Settings → Appearance: System, Light or Dark. System follows your
+  device as before.
+
+Changed
+- Glass is now frosted. What is behind the window is blurred, with slightly
+  livelier colours, instead of showing sharp through the tint; light falls
+  on the pane from the top. On Windows a dark desktop is brought up and a
+  bright one toned down, so the glass shows over either. The glass is live:
+  it follows whatever moves or changes behind the window. The picture stays
+  in memory and is never saved. macOS and KDE on Wayland use the system's
+  live blur; other Linux desktops stay plain see-through.
+- The note editor and the image window are glass too, with a title bar to
+  match (Windows; the title bar on Windows 11).
+- On Windows CopyThat's windows are left out of screenshots, recordings and
+  screen sharing while they use Glass, because the live glass would otherwise
+  show itself. Use Solid to capture them.
+- Text on glass is readable over any desktop. All text, including a picked
+  Text color, is adjusted to at least 4.5:1 against the worst background.
+  Opacity now goes from 10% on Windows, starting at 55%, and from 70% on
+  macOS and Linux, starting at 80%; lower saved values move up to that.
+- Buttons, number boxes and divider lines are part of the glass too.
+
+Fixed
+- What is selected on glass (a row, the Settings page, picked rows) is a
+  see-through tint of the secondary color instead of a solid block. Row
+  buttons, hovers and the list of largest files are part of the glass too.
+- Group titles in Pinned and in search results no longer sit on a solid strip
+  on glass, and have a little room above them.
+- A light Text color on glass no longer disappears in menus and previews.
+- Placeholders use the design's muted text colour instead of a fainter one.
+
 ## v0.0.12 — Glass window and Keep on top
 
 Added

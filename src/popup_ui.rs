@@ -2158,7 +2158,7 @@ impl PopupUi {
         let n = self.marked.len();
         let (mut paste, mut clear) = (false, false);
         egui::Frame::new()
-            .fill(c.accent_soft)
+            .fill(theme::selected_fill(&c, c.accent_soft))
             .corner_radius(CornerRadius::same(theme::panel_radius()))
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
@@ -2207,7 +2207,7 @@ impl PopupUi {
         let left = r.left.as_secs_f32() / UNDO_TTL.as_secs_f32();
         let mut undo = false;
         let frame = egui::Frame::new()
-            .fill(c.card)
+            .fill(theme::control_fill(&c, c.card))
             .corner_radius(CornerRadius::same(theme::panel_radius()))
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
@@ -2599,6 +2599,9 @@ impl PopupUi {
                             Section::PinnedEntries => (t("Copied items"), pin, true),
                             Section::History => (t("History"), None, false),
                         };
+                        if last_section.is_some() {
+                            ui.add_space(8.0);
+                        }
                         section_header(ui, width, label, icon, accent);
                     }
                     last_section = Some(section);
@@ -2661,6 +2664,7 @@ impl PopupUi {
                         let p = ui.painter();
                         let bg = row_fill(selected || marked, resp.hovered());
                         paint_row_bg(p, rect, bg);
+                        let content = p.add(egui::Shape::Noop);
                         let x0 = rect.left() + PAD_X;
                         let y0 = rect.top() + PAD_Y;
                         let tx = x0 + check_w;
@@ -2730,7 +2734,7 @@ impl PopupUi {
                             let cy = rect.center().y;
                             let is_text = entry.kind == EntryKind::Text;
 
-                            paint_button_pill(p, rect, bg, 3, btn_sz, btn_gap);
+                            paint_button_pill(p, rect, content, 3, btn_sz, btn_gap);
 
                             let pointer = ui.input(|i| i.pointer.hover_pos());
                             let mut bx = rect.right() - PAD_X;
@@ -2895,7 +2899,8 @@ impl PopupUi {
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         if resp.hovered() {
-            painter.rect_filled(button, CornerRadius::same(6), c.card_hover);
+            let fill = theme::control_fill(&c, c.card_hover);
+            painter.rect_filled(button, CornerRadius::same(6), fill);
         }
         let color = if resp.hovered() { c.text } else { color };
         let icon_x = button.left() + 15.0;
@@ -3018,6 +3023,7 @@ impl PopupUi {
             let p = ui.painter();
             let bg = row_fill(selected, resp.hovered());
             paint_row_bg(p, rect, bg);
+            let content = p.add(egui::Shape::Noop);
             let x = rect.left() + PAD_X;
             let mut y = rect.top() + PAD_Y;
             let title_h = title_g.size().y;
@@ -3055,7 +3061,7 @@ impl PopupUi {
                 p.rect(
                     chip,
                     CornerRadius::same(9),
-                    c.surface,
+                    theme::control_fill(&c, c.surface),
                     Stroke::new(1.0, c.border_strong),
                     egui::StrokeKind::Inside,
                 );
@@ -3070,7 +3076,7 @@ impl PopupUi {
             if (resp.hovered() || selected) && !quick_key_shown {
                 let (size, gap) = (22.0, 4.0);
                 let cy = rect.center().y;
-                paint_button_pill(p, rect, bg, 6, size, gap);
+                paint_button_pill(p, rect, content, 6, size, gap);
                 // While a note menu is open its row buttons show no
                 // hover or tooltip, so nothing is drawn over the menu.
                 let pointer = ui
@@ -3601,7 +3607,11 @@ fn welcome_card(ui: &mut egui::Ui, popup_hotkey: &str) {
             for (icon, tip) in tips {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 14.0, c.surface);
+                    ui.painter().circle_filled(
+                        r.center(),
+                        14.0,
+                        theme::control_fill(&c, c.surface),
+                    );
                     icon(
                         ui,
                         egui::Rect::from_center_size(r.center(), vec2(15.0, 15.0)),
@@ -3769,7 +3779,6 @@ fn section_header(
     let (rect, _) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        p.rect_filled(rect, CornerRadius::ZERO, c.surface);
         let mut tx = rect.left() + PAD_X;
         if let Some(paint) = icon {
             let ir =
@@ -3842,9 +3851,9 @@ fn row_title(entry: &Entry) -> String {
 fn row_fill(selected: bool, hovered: bool) -> egui::Color32 {
     let c = theme::p();
     if selected {
-        c.accent_soft
+        theme::selected_fill(&c, c.accent_soft)
     } else if hovered {
-        c.card_hover
+        theme::control_fill(&c, c.card_hover)
     } else {
         egui::Color32::TRANSPARENT
     }
@@ -3866,13 +3875,13 @@ fn paint_row_bg(p: &egui::Painter, rect: egui::Rect, fill: egui::Color32) {
     }
 }
 
-/// Behind a row's hover buttons: the row's text fades out under them, and
+/// Behind a row's hover buttons: the row's `content` fades out under them, and
 /// the buttons sit together on a small raised pill, so they read as one
 /// toolbar instead of icons floating over the text.
 fn paint_button_pill(
     p: &egui::Painter,
     row: egui::Rect,
-    bg: egui::Color32,
+    content: egui::layers::ShapeIdx,
     count: usize,
     size: f32,
     gap: f32,
@@ -3885,29 +3894,13 @@ fn paint_button_pill(
         pos2(row.right() - PAD_X - span - 3.0, cy - size / 2.0 - 3.0),
         pos2(row.right() - PAD_X + 3.0, cy + size / 2.0 + 3.0),
     );
-    // Cover the text under the pill in the row's own fill (keeping the
-    // row's right-hand corners), fading in from the left.
-    let shape = row_shape(row);
-    let cover = egui::Rect::from_min_max(pos2(pill.left() - 2.0, shape.top()), shape.max);
-    let r = theme::row_radius();
-    p.rect_filled(
-        cover,
-        CornerRadius {
-            nw: 0,
-            sw: 0,
-            ne: r,
-            se: r,
-        },
-        bg,
-    );
-    let fade = egui::Rect::from_min_max(
-        pos2(cover.left() - FADE_W, shape.top()),
-        pos2(cover.left(), shape.bottom()),
-    );
-    theme::fade_in_from_left(p, fade, bg);
+    theme::trail_off(p, content, pill.left() - 2.0, FADE_W);
     let radius = theme::control_radius().min((pill.height() / 2.0) as u8);
     let corner = CornerRadius::same(radius);
-    p.add(theme::shadow_key(&c).as_shape(pill, corner));
+    if theme::glass().is_none() {
+        // It would show through the pill on glass.
+        p.add(theme::shadow_key(&c).as_shape(pill, corner));
+    }
     let fill = if c.dark {
         c.card_hover.lerp_to_gamma(c.text, 0.07)
     } else {
@@ -3916,7 +3909,7 @@ fn paint_button_pill(
     p.rect(
         pill,
         corner,
-        fill,
+        theme::control_fill(&c, fill),
         Stroke::new(1.0, c.border.gamma_multiply(if c.dark { 0.6 } else { 1.0 })),
         StrokeKind::Inside,
     );

@@ -16,6 +16,7 @@ use global_hotkey::GlobalHotKeyEvent;
 use tray_icon::menu::MenuEvent;
 use uuid::Uuid;
 
+use crate::behind::Behind;
 use crate::clipboard::{self, Captured, ClipEvent, WatcherCmd, WatcherShared};
 use crate::editor::{EditorArgs, EditorLook};
 use crate::hotkey::{self, Hotkeys, Slot};
@@ -150,6 +151,10 @@ pub struct CopyThatApp {
     /// When a popup kept on top last checked which app has focus.
     other_app_checked: Option<Instant>,
     preview_was_open: bool,
+    /// What is behind the glass, blurred (see `look_behind`).
+    behind: Option<Behind>,
+    /// The system's own blur behind the glass is on (macOS, KDE).
+    system_blur: bool,
     /// The popup opened a note editor and stays open behind it (not on top,
     /// not closed by losing focus to it); it comes back when the editor closes.
     behind_editor: bool,
@@ -212,6 +217,8 @@ impl CopyThatApp {
             has_focus: false,
             other_app_checked: None,
             preview_was_open: false,
+            behind: None,
+            system_blur: false,
             behind_editor: false,
             focus_editor: None,
             focus_requested_at: None,
@@ -321,6 +328,9 @@ impl CopyThatApp {
                 ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos.to_pos2()));
             }
         }
+        if !self.visible {
+            self.look_behind(ctx);
+        }
         self.ui.on_open(view);
         self.seen_focus = false;
         self.visible = true;
@@ -355,6 +365,20 @@ impl CopyThatApp {
         }
     }
 
+    /// The system's light or dark mode, or the user's choice, changed.
+    fn theme_changed(&mut self, ctx: &egui::Context, system_light: bool) {
+        let dark = !self.store.settings.theme.is_light(system_light);
+        if dark == crate::theme::is_dark() {
+            return;
+        }
+        crate::theme::set_dark(dark);
+        crate::theme::apply(ctx);
+        if self.visible {
+            self.look_behind(ctx);
+        }
+        ctx.request_repaint();
+    }
+
     /// Window style, glass opacity or glass text colour changed.
     fn glass_changed(&mut self, ctx: &egui::Context) {
         self.store.settings_changed();
@@ -362,6 +386,38 @@ impl CopyThatApp {
         crate::theme::set_glass_text(self.store.settings.glass_text());
         crate::theme::apply_visuals(ctx);
         ctx.request_repaint();
+    }
+
+    /// Start showing what is behind the glass window, blurred and live.
+    fn look_behind(&mut self, ctx: &egui::Context) {
+        self.behind = None;
+        if crate::theme::glass().is_some()
+            && let Some(own) = self.own_window
+        {
+            let mut behind = Behind::watch(ctx, own);
+            if self.ui.settings_panel.preview_open() {
+                behind.stop();
+            }
+            self.behind = Some(behind);
+        }
+        self.frost_changed(ctx);
+    }
+
+    /// Show the newest picture of what is behind the glass.
+    fn take_behind(&mut self, ctx: &egui::Context) {
+        if let Some(behind) = &mut self.behind {
+            behind.take(ctx);
+        }
+        let frosted = self.behind.as_ref().and_then(Behind::picture).is_some();
+        if frosted != crate::theme::is_frosted() {
+            self.frost_changed(ctx);
+        }
+    }
+
+    fn frost_changed(&mut self, ctx: &egui::Context) {
+        let frosted = self.behind.as_ref().and_then(Behind::picture).is_some();
+        crate::theme::set_frosted(frosted);
+        crate::theme::apply_visuals(ctx);
     }
 
     /// The popup is kept on top (Keep on top) but another app has focus.
@@ -408,6 +464,9 @@ impl CopyThatApp {
         self.finish_removal();
         if self.visible {
             self.visible = false;
+            if let Some(behind) = &mut self.behind {
+                behind.stop();
+            }
             self.ui.about.open = false;
             self.ui.settings_panel.close_preview();
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
@@ -469,9 +528,7 @@ impl CopyThatApp {
                 }
                 AppEvent::AppTheme { light } => {
                     tracing::info!("app theme changed; light = {light}");
-                    crate::theme::set_dark(!light);
-                    crate::theme::apply(ctx);
-                    ctx.request_repaint();
+                    self.theme_changed(ctx, light);
                 }
                 AppEvent::Menu(event) => {
                     let cmd = self.tray.as_ref().and_then(|t| t.command_for(&event));
@@ -1198,6 +1255,8 @@ impl CopyThatApp {
             primary,
             secondary,
             corners: crate::theme::corners(),
+            glass: self.store.settings.glass(),
+            glass_text: self.store.settings.glass_text(),
         }
     }
 
@@ -1511,9 +1570,15 @@ impl CopyThatApp {
                 );
                 ctx.request_repaint();
             }
+            SettingsAction::SetTheme(theme) => {
+                self.store.settings.theme = theme;
+                self.store.settings_changed();
+                self.theme_changed(ctx, win32::apps_use_light_theme());
+            }
             SettingsAction::SetWindowStyle(style) => {
                 self.store.settings.window_style = style;
                 self.glass_changed(ctx);
+                self.look_behind(ctx);
             }
             SettingsAction::SetGlassOpacity(v) => {
                 self.store.settings.glass_opacity =
@@ -1813,10 +1878,19 @@ impl eframe::App for CopyThatApp {
         [0.0; 4]
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if !self.visible {
             return;
+        }
+        self.take_behind(&ctx);
+        let glass = crate::theme::glass().is_some();
+        if glass != self.system_blur {
+            self.system_blur = glass;
+            // macOS and KDE on Wayland; does nothing elsewhere.
+            if let Some(window) = frame.winit_window() {
+                window.set_blur(glass);
+            }
         }
 
         // Windows does not hand focus back to the popup (a no-taskbar tool
@@ -1825,6 +1899,15 @@ impl eframe::App for CopyThatApp {
         if self.preview_was_open && !preview_open {
             self.seen_focus = false;
             self.focus_requested_at = Some(Instant::now());
+            self.look_behind(&ctx);
+        }
+        // Only one window of a program can follow a screen: the preview
+        // covers the popup, so it goes first.
+        if !self.preview_was_open
+            && preview_open
+            && let Some(behind) = &mut self.behind
+        {
+            behind.stop();
         }
         self.preview_was_open = preview_open;
 
@@ -1863,9 +1946,13 @@ impl eframe::App for CopyThatApp {
         // `win32::style_popup_window`.
         let pal = crate::theme::p();
         let radius = crate::theme::window_radius();
-        let glass = crate::theme::glass().is_some();
+        let under = ui.painter().add(egui::Shape::Noop);
         let shown = egui::Frame::new()
-            .fill(crate::theme::window_fill(&pal))
+            .fill(if glass {
+                egui::Color32::TRANSPARENT // see `glass_pane`
+            } else {
+                pal.surface
+            })
             .stroke(egui::Stroke::new(1.0, crate::theme::window_edge(&pal)))
             .corner_radius(egui::CornerRadius::same(radius))
             .inner_margin(egui::Margin::symmetric(12, 10))
@@ -1886,7 +1973,12 @@ impl eframe::App for CopyThatApp {
         // In dark mode a faint light edge just inside the border, as macOS
         // draws on dark windows, so the window's shape reads against a
         // dark desktop.
-        if pal.dark && !glass {
+        if glass {
+            let behind = self.behind.as_ref().and_then(Behind::picture);
+            let pane = crate::theme::glass_pane(shown.response.rect, radius, behind, &pal);
+            ui.painter().set(under, pane);
+            crate::theme::glass_rim(ui.painter(), shown.response.rect, pal.dark);
+        } else if pal.dark {
             ui.painter().rect_stroke(
                 shown.response.rect.shrink(1.0),
                 egui::CornerRadius::same(radius.saturating_sub(1)),

@@ -15,7 +15,7 @@ Source: `src/popup_ui.rs` (`search_box`). 36px tall, `radius-control` corners. A
 
 One entry in the clipboard history list: a two-line preview (or an image thumbnail) above a sub-label of stacked facts.
 
-Source: `src/popup_ui.rs` (`list`, `sub_label`). Padding `space-row-x` × `space-row-y`, 26px pin column, no divider. Hover and selection are rounded panels inset 1px top and bottom (`row_radius`, the panel radius nested by 2px): `card-hover` on hover, `accent-soft` when selected, nothing otherwise. Pinned rows show an `accent` pin and an `accent-text` sub-label.
+Source: `src/popup_ui.rs` (`list`, `sub_label`). Padding `space-row-x` × `space-row-y`, 26px pin column, no divider. Hover and selection are rounded panels inset 1px top and bottom (`row_radius`, the panel radius nested by 2px): `card-hover` on hover, `accent-soft` (on glass `theme.rs::selected_fill`, a see-through accent tint as strong as 4.5:1 text allows) when selected, nothing otherwise. Pinned rows show an `accent` pin and an `accent-text` sub-label.
 
 - The preview is the first 120 characters, two lines, cut with "…"; images show a thumbnail up to 160×64 with a `radius-thumb` outline.
 - Sub-label: "Pinned · manual · 2 min ago" or "1920×1080 · 1.2 MB · just now".
@@ -150,8 +150,15 @@ Source: `src/popup_ui.rs` (`footer`). Two or three keys as plain text, not key c
 
 ## GlassWindow
 
-Source: `src/theme.rs` (`window_fill`, `window_edge`, `control_fill`), `app.rs` (popup frame). Solid by default. In Glass the window fill is `surface` at the chosen opacity (50–95%, default 80%) with a white rim (15% dark, 59% light) instead of `border-strong`, and no inner dark-mode edge. Tracks and fields (tabs, search at rest and focused, settings sidebar, text inputs, buttons) use `text` at 10% (dark) or 7% (light) instead of `card`; the focused search keeps its accent halo as a 3px ring. Menus, popovers and preview cards stay solid. A picked glass text colour replaces `text`; `text-muted` is that colour mixed 35% toward `surface`.
+Source: `src/theme.rs` (`apply_glass`, `frost`, `glass_pane`, `window_fill`, `window_edge`, `glass_rim`, `control_fill`), `src/app.rs` (`look_behind`, popup frame), `src/win32.rs` (`behind_window`). Solid by default. Glass is drawn in layers, back to front:
 
-## KeepOnTopPin
+1. **Frost**: what is behind the window, blurred and 1.5× more saturated. Windows: exposed like a photo so its brightest channel reaches 112 of 255 (dark; mirrored from white in light), brought up at most 2.5×, and dimmed a little in dark mode under a tint below about 40% (`frost_depth`); an eighth of the size, renewed whenever the screen behind changes, up to about 60 times a second (`win32.rs::watch_behind`); the window is left out of screenshots meanwhile. The image window (`settings.rs::PreviewGlass`) and the note editor (`editor.rs::Glass`, drawn by the page on `#glass`) use the same pane without rim or corners, and colour their title bar from its top edge. macOS and KDE on Wayland: the system's live blur. Other Linux: none.
+2. **Tint**: `surface` at the chosen opacity (Windows 10–95%, default 55%; elsewhere 70–95%, default 80%), then, over a frost picture only, white light from the top edge down (11% dark, 30% light, to 0).
+3. **Edge**: a dark hairline (47% dark, 18% light) so the pane keeps its shape over white, and just inside it a rim of white light, bright at the top (34% dark, 95% light) and fading down (7%, 30%).
+4. **Controls**: tracks, fields, number boxes, secondary buttons, the settings sidebar and hairlines are a wash of `text` at 10% (dark) or 7% (light), not solid blocks. The focused search keeps its accent halo as a 3px ring.
+
+List row fills, menus, popovers and preview cards stay solid: they hold content, and glass on glass blurs the hierarchy.
+
+Text (`text`, `text-muted`, `accent-text`, `err`) is adjusted to 4.5:1 on both the pane and a control, with the brightest frost (Windows) or white behind it in dark mode, and the darkest or black in light mode. A picked glass text colour replaces `text` (`text-muted` is that colour mixed 35% toward `surface`) and gets the same adjustment. The slider stops where no text colour would pass any more.
 
 Source: `src/popup_ui.rs` (`header`). A fourth round icon button, left of +: the pin icon, filled `ink` when on. Tooltip "Keep on top" / "Stop keeping on top". Same setting as the switch in Appearance → Window.

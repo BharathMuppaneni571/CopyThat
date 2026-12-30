@@ -17,12 +17,14 @@
 use std::borrow::Cow;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
+use eframe::egui::Color32;
 use serde::{Deserialize, Serialize};
 use tao::event::{Event, StartCause, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Icon, Theme, WindowBuilder};
 use uuid::Uuid;
 use wry::http::{Request, Response, StatusCode, header};
@@ -30,6 +32,7 @@ use wry::{WebContext, WebViewBuilder};
 
 use crate::i18n::{self, t, tf};
 use crate::notes::{self, Draft};
+use crate::platform::{self, BehindFeed, WindowHandle};
 use crate::theme::{self, CornerStyle};
 
 pub const NOTE_ARG: &str = "--note";
@@ -55,6 +58,11 @@ pub struct EditorLook {
     pub primary: Option<[u8; 3]>,
     pub secondary: Option<[u8; 3]>,
     pub corners: CornerStyle,
+    /// The glass style's opacity in percent; None = solid.
+    #[serde(default)]
+    pub glass: Option<u8>,
+    #[serde(default)]
+    pub glass_text: Option<[u8; 3]>,
 }
 
 impl EditorLook {
@@ -66,24 +74,37 @@ impl EditorLook {
         theme::set_dark(self.dark);
         theme::set_custom(self.primary, self.secondary);
         theme::set_corners(self.corners);
+        // Glass only with a picture of what is behind the window; the page
+        // can't be see-through on its own.
+        theme::set_glass(self.glass.filter(|_| theme::is_frosted()));
+        theme::set_glass_text(self.glass_text);
     }
 
     /// CSS custom properties for the page.
     fn css_vars(&self) -> serde_json::Value {
         self.apply();
         let c = theme::p();
-        let hex = |c: eframe::egui::Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+        let hex = |c: Color32| {
+            let [r, g, b, a] = c.to_srgba_unmultiplied();
+            format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+        };
+        let wash = |solid| hex(theme::control_fill(&c, solid));
+        let pane = match theme::glass() {
+            None => c.surface,
+            Some(_) => Color32::TRANSPARENT, // the picture shows
+        };
         serde_json::json!({
             "--bg": hex(c.surface),
-            "--card": hex(c.card),
-            "--card-hover": hex(c.card_hover),
+            "--pane": hex(pane),
+            "--card": wash(c.card),
+            "--card-hover": wash(c.card_hover),
             "--ink": hex(c.ink),
             "--ink-hover": hex(c.ink_hover),
             "--on-ink": hex(c.on_ink),
             "--accent": hex(c.accent),
             "--accent-text": hex(c.accent_text),
-            "--accent-soft": hex(c.accent_soft),
-            "--border": hex(c.border),
+            "--accent-soft": hex(theme::selected_fill(&c, c.accent_soft)),
+            "--border": wash(c.border),
             "--border-strong": hex(c.border_strong),
             "--border-active": hex(c.border_active),
             "--text": hex(c.text),
@@ -180,6 +201,8 @@ impl EditorArgs {
                     primary: None,
                     secondary: None,
                     corners: CornerStyle::default(),
+                    glass: None,
+                    glass_text: None,
                 },
             };
             Ok(Self { id, data_dir, look })
@@ -245,6 +268,8 @@ enum UserEvent {
     Ipc(String),
     /// A line from the main process.
     Command(String),
+    /// There is a new picture of what is behind the window.
+    Behind,
 }
 
 /// Messages the page sends.
@@ -266,7 +291,119 @@ enum PageMsg {
     Open {
         url: String,
     },
+    /// The page drew the last glass picture.
+    Painted,
     Close,
+}
+
+/// The glass behind the page: what is behind the window, blurred and tinted
+/// here and drawn by the page as its background.
+struct Glass {
+    window: Option<WindowHandle>,
+    proxy: EventLoopProxy<UserEvent>,
+    feed: Option<BehindFeed>,
+    next: Arc<Mutex<Option<image::RgbImage>>>,
+    picture: Option<image::RgbImage>,
+    /// The page is drawing; the next picture waits, so none pile up.
+    drawing: bool,
+    waiting: bool,
+}
+
+impl Glass {
+    fn new(window: &tao::window::Window, proxy: EventLoopProxy<UserEvent>) -> Self {
+        #[cfg(target_os = "windows")]
+        let window = {
+            use tao::platform::windows::WindowExtWindows;
+            WindowHandle::from_raw(window.hwnd())
+        };
+        #[cfg(not(target_os = "windows"))]
+        let window = {
+            let _ = window;
+            None
+        };
+        Self {
+            window,
+            proxy,
+            feed: None,
+            next: Arc::default(),
+            picture: None,
+            drawing: false,
+            waiting: false,
+        }
+    }
+
+    /// Start or stop with the window style in `look`, and restyle.
+    fn set_look(&mut self, look: &EditorLook) {
+        if look.glass.is_none() {
+            self.feed = None;
+            self.picture = None;
+            self.next = Arc::default();
+        } else if self.feed.is_none()
+            && let Some(window) = self.window
+        {
+            let (next, proxy) = (self.next.clone(), self.proxy.clone());
+            self.feed = platform::watch_behind(window, move |img| {
+                let mut slot = next.lock().unwrap_or_else(|e| e.into_inner());
+                if slot.replace(img).is_none() {
+                    let _ = proxy.send_event(UserEvent::Behind);
+                }
+            });
+            self.take();
+        }
+        theme::set_frosted(self.picture.is_some());
+        look.apply();
+        self.color_title_bar(None);
+    }
+
+    /// Take the newest picture. True if it is the first one.
+    fn take(&mut self) -> bool {
+        let next = self.next.lock().unwrap_or_else(|e| e.into_inner()).take();
+        next.is_some_and(|img| self.picture.replace(img).is_none())
+    }
+
+    fn color_title_bar(&self, top: Option<Color32>) {
+        if let Some(window) = self.window {
+            let c = theme::p();
+            let bar = theme::rgb(top.unwrap_or(c.surface));
+            platform::set_title_bar(window, bar, theme::rgb(c.text));
+        }
+    }
+
+    /// The pane as the page draws it: size and base64 RGB rows. Null: solid.
+    fn pane(&self) -> serde_json::Value {
+        let Some(img) = &self.picture else {
+            return serde_json::Value::Null;
+        };
+        let mut img = theme::frost(img, theme::is_dark());
+        let last = (img.height() - 1).max(1) as f32;
+        for (_, y, px) in img.enumerate_pixels_mut() {
+            let [r, g, b] = px.0;
+            px.0 = theme::rgb(theme::pane_color(
+                Color32::from_rgb(r, g, b),
+                y as f32 / last,
+            ));
+        }
+        let top = img.rows().next().into_iter().flatten();
+        self.color_title_bar(Some(theme::average(
+            top.map(|p| Color32::from_rgb(p[0], p[1], p[2])),
+        )));
+        serde_json::json!({
+            "w": img.width(),
+            "h": img.height(),
+            "rgb": base64::engine::general_purpose::STANDARD.encode(img.as_raw()),
+        })
+    }
+
+    /// Have the page draw the pane, now or once it is done with the last.
+    fn draw(&mut self, webview: &wry::WebView) {
+        if self.drawing {
+            self.waiting = true;
+            return;
+        }
+        self.waiting = false;
+        let script = format!("CT.setGlass({})", self.pane());
+        self.drawing = webview.evaluate_script(&script).is_ok();
+    }
 }
 
 /// Run the editor window until it is closed. Returns an error if the window
@@ -322,6 +459,11 @@ pub fn run(args: EditorArgs) -> Result<(), String> {
         .build(&event_loop)
         .map_err(|e| format!("cannot create the window: {e}"))?;
     fit_and_center(&window);
+    let mut look = look;
+    let mut glass = Glass::new(&window, event_loop.create_proxy());
+    glass.set_look(&look);
+    // Until the page is ready it can't draw; it starts with this pane.
+    glass.drawing = true;
 
     // stdin: commands from the main process.
     {
@@ -350,6 +492,7 @@ pub fn run(args: EditorArgs) -> Result<(), String> {
         },
         "strings": strings(),
         "look": look.css_vars(),
+        "glass": glass.pane(),
         "mac": cfg!(target_os = "macos"),
         "maxImageMb": notes::MAX_NOTE_IMAGE_BYTES / (1024 * 1024),
     });
@@ -439,7 +582,10 @@ pub fn run(args: EditorArgs) -> Result<(), String> {
                         exit = true;
                     }
                     "look" => {
-                        if let Ok(look) = serde_json::from_str::<EditorLook>(arg) {
+                        if let Ok(new) = serde_json::from_str::<EditorLook>(arg) {
+                            look = new;
+                            glass.set_look(&look);
+                            glass.draw(&webview);
                             let vars = look.css_vars();
                             let _ = webview.evaluate_script(&format!("CT.setLook({vars})"));
                             let c = theme::p().surface;
@@ -452,6 +598,16 @@ pub fn run(args: EditorArgs) -> Result<(), String> {
                         }
                     }
                     _ => {}
+                }
+            }
+            Event::UserEvent(UserEvent::Behind) => {
+                if look.glass.is_some() {
+                    if glass.take() {
+                        glass.set_look(&look);
+                        let vars = look.css_vars();
+                        let _ = webview.evaluate_script(&format!("CT.setLook({vars})"));
+                    }
+                    glass.draw(&webview);
                 }
             }
             Event::UserEvent(UserEvent::Ipc(body)) => {
@@ -531,6 +687,12 @@ pub fn run(args: EditorArgs) -> Result<(), String> {
                             && let Err(e) = crate::platform::shell_open(&url)
                         {
                             tracing::warn!("editor: cannot open link: {e}");
+                        }
+                    }
+                    Ok(PageMsg::Painted) => {
+                        glass.drawing = false;
+                        if glass.waiting {
+                            glass.draw(&webview);
                         }
                     }
                     Ok(PageMsg::Close) => start_close = true,
@@ -700,6 +862,8 @@ mod tests {
             primary: Some([1, 2, 3]),
             secondary: None,
             corners: CornerStyle::Square,
+            glass: Some(40),
+            glass_text: None,
         };
         let id = Uuid::new_v4();
         let mut args = vec!["copythat".to_string()];

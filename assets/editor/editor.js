@@ -4,9 +4,9 @@
 // The app gives us `window.CT_INIT` (note, translated strings, theme) and
 // receives messages through `window.ipc.postMessage(json)`:
 //   {t:"ready"} | {t:"save", title, text, html, last} | {t:"image", req, data}
-//   {t:"open", url} | {t:"close"}
+//   {t:"open", url} | {t:"close"} | {t:"painted"}
 // and calls back `CT.saved(ok)`, `CT.imageStored(req, url, error)`,
-// `CT.flush(last)` and `CT.setLook(vars)`.
+// `CT.flush(last)`, `CT.setLook(vars)` and `CT.setGlass(pane)`.
 (() => {
   'use strict';
 
@@ -47,6 +47,37 @@
       if (k === 'color-scheme') style.colorScheme = v;
       else style.setProperty(k, v);
     }
+  }
+
+  // What is behind the window, already blurred and tinted: a small picture
+  // the browser stretches (and so smooths) over the page. null: solid.
+  let glass = null;
+  function setGlass(pane) {
+    if (!pane) {
+      if (glass) glass.remove();
+      glass = null;
+    } else {
+      if (!glass) {
+        glass = document.createElement('canvas');
+        glass.id = 'glass';
+        document.body.prepend(glass);
+      }
+      if (glass.width !== pane.w || glass.height !== pane.h) {
+        glass.width = pane.w;
+        glass.height = pane.h;
+      }
+      const rgb = atob(pane.rgb);
+      const ctx = glass.getContext('2d');
+      const img = ctx.createImageData(pane.w, pane.h);
+      for (let i = 0, o = 0; i < rgb.length; o += 4) {
+        img.data[o] = rgb.charCodeAt(i++);
+        img.data[o + 1] = rgb.charCodeAt(i++);
+        img.data[o + 2] = rgb.charCodeAt(i++);
+        img.data[o + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+    post({ t: 'painted' });
   }
 
   // -------------------------------------------------------- sanitizing
@@ -890,9 +921,11 @@
     imageStored,
     flush,
     setLook,
+    setGlass,
   };
 
   setLook(INIT.look);
+  setGlass(INIT.glass);
   document.documentElement.lang = '';
   titleEl.placeholder = S('Title');
   editor.setAttribute('data-placeholder', S('Start writing…'));

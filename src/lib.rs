@@ -7,6 +7,7 @@
 
 pub mod about;
 pub mod app;
+pub mod behind;
 pub mod clipboard;
 pub mod editor;
 pub mod hotkey;

@@ -8,18 +8,41 @@
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GetLastError, HANDLE, HWND, LPARAM,
     LRESULT, POINT, RECT, WPARAM,
 };
 use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ,
+    D3D11_CREATE_DEVICE_FLAG, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
+    D3D11_RESOURCE_MISC_GENERATE_MIPS, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
+    D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
+    ID3D11ShaderResourceView, ID3D11Texture2D,
+};
 use windows::Win32::Graphics::Dwm::{
-    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_DONOTROUND, DwmSetWindowAttribute,
+    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_NCRENDERING_POLICY,
+    DWMWA_TEXT_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmFlush,
+    DwmSetWindowAttribute,
+};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION, DXGI_MODE_ROTATION_ROTATE90,
+    DXGI_MODE_ROTATION_ROTATE180, DXGI_MODE_ROTATION_ROTATE270, DXGI_SAMPLE_DESC,
+};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIFactory1,
+    IDXGIOutput1, IDXGIOutputDuplication,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, ClientToScreen, CreateCompatibleBitmap,
+    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW,
+    HALFTONE, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
+    ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
 };
 use windows::Win32::System::DataExchange::{
     GetClipboardSequenceNumber, IsClipboardFormatAvailable, RegisterClipboardFormatW,
@@ -34,15 +57,17 @@ use windows::Win32::UI::Shell::{
     SetWindowSubclass, Shell_NotifyIconW, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, GetWindowRect, IDYES, IsIconic, IsWindow, IsWindowVisible,
-    MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW,
-    SW_RESTORE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WM_NCCALCSIZE,
+    FindWindowW, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowRect,
+    GetWindowThreadProcessId, IDYES, IsIconic, IsWindow, IsWindowVisible, MB_ICONERROR,
+    MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW, SW_RESTORE,
+    SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetForegroundWindow, SetWindowPos, ShowWindow, WM_NCCALCSIZE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowDisplayAffinity,
+    SystemParametersInfoW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{Interface, PCWSTR, w};
 
 /// A window handle that can be sent between threads. Stored as an integer
 /// so callers outside this module never see raw Win32 types.
@@ -357,6 +382,433 @@ pub fn style_popup_window(window: WindowHandle) {
             SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
     }
+}
+
+/// How much smaller than the screen [`behind_window`]'s picture is.
+const BEHIND_SCALE: i32 = 8;
+
+/// The live view behind our window, for the glass style. While it runs,
+/// Windows leaves our window out of every picture of the screen (else the
+/// glass would show itself), so screenshots miss it too. Dropping it stops it.
+pub struct BehindFeed {
+    window: WindowHandle,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for BehindFeed {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        // SAFETY: our own window; failure leaves it out of screenshots.
+        let _ = unsafe { SetWindowDisplayAffinity(self.window.hwnd(), WDA_NONE) };
+    }
+}
+
+/// Give `send` a small picture of what is behind our window: one before
+/// this returns, then a new one from another thread whenever it changes.
+/// Pictures are only ever held in memory. None if it can't be followed
+/// (Windows before 10 2004).
+///
+/// Windows' own blur is not used: it can't follow our corners, and it turns
+/// opaque when transparency effects are off.
+pub fn watch_behind(
+    window: WindowHandle,
+    send: impl Fn(image::RgbImage) + Send + 'static,
+) -> Option<BehindFeed> {
+    let shown = is_window_visible(window);
+    // SAFETY: our own window, no pointers.
+    let left_out =
+        unsafe { SetWindowDisplayAffinity(window.hwnd(), WDA_EXCLUDEFROMCAPTURE) }.is_ok();
+    if shown {
+        if !left_out {
+            return None;
+        }
+        // It is gone from the next frame the screen draws.
+        // SAFETY: only waits.
+        unsafe {
+            let _ = DwmFlush();
+            let _ = DwmFlush();
+        }
+    }
+    let first = behind_window(window);
+    if let Some(img) = &first {
+        send(img.clone());
+    }
+    if !left_out {
+        return None;
+    }
+    let feed = BehindFeed {
+        window,
+        stop: Arc::default(),
+    };
+    let stop = feed.stop.clone();
+    std::thread::Builder::new()
+        .name("behind-glass".into())
+        .spawn(move || follow_behind(window, &stop, first, send))
+        .ok()?;
+    Some(feed)
+}
+
+fn follow_behind(
+    window: WindowHandle,
+    stop: &AtomicBool,
+    mut last: Option<image::RgbImage>,
+    send: impl Fn(image::RgbImage),
+) {
+    /// At most about 60 pictures a second.
+    const FRAME: Duration = Duration::from_millis(15);
+    /// Between pictures where the screen can't be followed (remote desktop).
+    const SLOW_FRAME: Duration = Duration::from_millis(100);
+    let mut screen: Option<ScreenFeed> = None;
+    let mut retry_in = SLOW_FRAME;
+    let mut retry_at = Instant::now();
+    while !stop.load(Ordering::Relaxed) {
+        let started = Instant::now();
+        // SAFETY: no pointers; always gives a monitor.
+        let monitor = unsafe { MonitorFromWindow(window.hwnd(), MONITOR_DEFAULTTONEAREST) };
+        if screen.as_ref().is_some_and(|s| s.monitor != monitor) {
+            screen = None;
+            retry_at = started;
+        }
+        if screen.is_none() && started >= retry_at {
+            match ScreenFeed::new(monitor) {
+                Ok(s) => {
+                    screen = Some(s);
+                    retry_in = SLOW_FRAME;
+                }
+                Err(e) => {
+                    tracing::debug!("can't follow the screen yet: {e}");
+                    retry_at = started + retry_in;
+                    retry_in = (retry_in * 2).min(Duration::from_secs(5));
+                }
+            }
+        }
+        let (picture, pace) = match &mut screen {
+            Some(s) => match s.wait() {
+                Ok(()) => (s.behind(window), FRAME),
+                Err(e) => {
+                    // Normal after a resolution change or the lock screen.
+                    tracing::debug!("screen feed ended: {e}");
+                    screen = None;
+                    retry_at = started + retry_in;
+                    (None, FRAME)
+                }
+            },
+            None => (behind_window(window), SLOW_FRAME),
+        };
+        if picture.is_some() && picture != last && !stop.load(Ordering::Relaxed) {
+            last = picture;
+            if let Some(img) = &last {
+                send(img.clone());
+            }
+        }
+        std::thread::sleep(pace.saturating_sub(started.elapsed()));
+    }
+}
+
+/// Every new frame of one monitor, shrunk by the graphics card.
+struct ScreenFeed {
+    monitor: HMONITOR,
+    area: RECT,
+    rotation: DXGI_MODE_ROTATION,
+    context: ID3D11DeviceContext,
+    frames: IDXGIOutputDuplication,
+    /// The frame and its halved copies; [`BEHIND_LEVEL`] is the one read.
+    halved: ID3D11Texture2D,
+    halved_view: ID3D11ShaderResourceView,
+    readable: ID3D11Texture2D,
+    /// The latest shrunk frame as BGRX, `size` pixels; empty before it.
+    small: Vec<[u8; 4]>,
+    size: (usize, usize),
+}
+
+/// Halvings that make [`BEHIND_SCALE`].
+const BEHIND_LEVEL: u32 = BEHIND_SCALE.ilog2();
+
+impl ScreenFeed {
+    fn new(monitor: HMONITOR) -> windows::core::Result<Self> {
+        // SAFETY: COM calls on objects made here; every out-pointer is a
+        // local that outlives its call.
+        unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
+            let (adapter, output, area) = (0..)
+                .map_while(|i| factory.EnumAdapters1(i).ok())
+                .flat_map(|a| {
+                    (0..)
+                        .map_while(|i| a.EnumOutputs(i).ok())
+                        .map(|o| (a.clone(), o))
+                        .collect::<Vec<_>>()
+                })
+                .find_map(|(a, o)| {
+                    let desc = o.GetDesc().ok()?;
+                    (desc.Monitor == monitor).then_some((a, o, desc.DesktopCoordinates))
+                })
+                .ok_or_else(|| windows::core::Error::from(ERROR_FILE_NOT_FOUND))?;
+            let (mut device, mut context) = (None::<ID3D11Device>, None);
+            D3D11CreateDevice(
+                &adapter,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                Default::default(),
+                D3D11_CREATE_DEVICE_FLAG(0),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )?;
+            let missing = || windows::core::Error::from(ERROR_FILE_NOT_FOUND);
+            let (device, context) = (device.ok_or_else(missing)?, context.ok_or_else(missing)?);
+            let frames = output.cast::<IDXGIOutput1>()?.DuplicateOutput(&device)?;
+            let desc = frames.GetDesc();
+            let (w, h) = (desc.ModeDesc.Width, desc.ModeDesc.Height);
+            let halved_desc = D3D11_TEXTURE2D_DESC {
+                Width: w,
+                Height: h,
+                MipLevels: BEHIND_LEVEL + 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+                MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
+                ..Default::default()
+            };
+            let (sw, sh) = ((w >> BEHIND_LEVEL).max(1), (h >> BEHIND_LEVEL).max(1));
+            let readable_desc = D3D11_TEXTURE2D_DESC {
+                Width: sw,
+                Height: sh,
+                MipLevels: 1,
+                Usage: D3D11_USAGE_STAGING,
+                BindFlags: 0,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                MiscFlags: 0,
+                ..halved_desc
+            };
+            let (mut halved, mut readable, mut view) = (None, None, None);
+            device.CreateTexture2D(&halved_desc, None, Some(&mut halved))?;
+            device.CreateTexture2D(&readable_desc, None, Some(&mut readable))?;
+            let halved = halved.ok_or_else(missing)?;
+            device.CreateShaderResourceView(&halved, None, Some(&mut view))?;
+            Ok(Self {
+                monitor,
+                area,
+                rotation: desc.Rotation,
+                context,
+                frames,
+                halved,
+                halved_view: view.ok_or_else(missing)?,
+                readable: readable.ok_or_else(missing)?,
+                small: Vec::new(),
+                size: (sw as usize, sh as usize),
+            })
+        }
+    }
+
+    /// Wait a moment for the screen to change, and keep the new frame.
+    fn wait(&mut self) -> windows::core::Result<()> {
+        const WAIT_MS: u32 = 100;
+        let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+        let mut frame = None;
+        // SAFETY: out-pointers are locals; a frame that was taken is always
+        // given back.
+        unsafe {
+            match self.frames.AcquireNextFrame(WAIT_MS, &mut info, &mut frame) {
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(()),
+                other => other?,
+            }
+            // Zero: only the mouse pointer moved.
+            let read = match frame {
+                Some(f) if info.LastPresentTime != 0 => {
+                    f.cast::<ID3D11Texture2D>().and_then(|f| self.read(&f))
+                }
+                _ => Ok(()),
+            };
+            self.frames.ReleaseFrame()?;
+            read
+        }
+    }
+
+    fn read(&mut self, frame: &ID3D11Texture2D) -> windows::core::Result<()> {
+        let (w, h) = self.size;
+        // SAFETY: all textures belong to this device; rows are read inside
+        // the mapped memory, which stays mapped until Unmap.
+        unsafe {
+            let ctx = &self.context;
+            ctx.CopySubresourceRegion(&self.halved, 0, 0, 0, 0, frame, 0, None);
+            ctx.GenerateMips(&self.halved_view);
+            ctx.CopySubresourceRegion(&self.readable, 0, 0, 0, 0, &self.halved, BEHIND_LEVEL, None);
+            let mut map = D3D11_MAPPED_SUBRESOURCE::default();
+            ctx.Map(&self.readable, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
+            self.small.clear();
+            for y in 0..h {
+                let row = map.pData.cast::<u8>().add(y * map.RowPitch as usize);
+                self.small
+                    .extend_from_slice(std::slice::from_raw_parts(row.cast::<[u8; 4]>(), w));
+            }
+            ctx.Unmap(&self.readable, 0);
+        }
+        Ok(())
+    }
+
+    /// The part of the latest frame behind the window. Where the window
+    /// hangs over the monitor's edge, the edge is repeated.
+    fn behind(&self, window: WindowHandle) -> Option<image::RgbImage> {
+        let r = client_area(window)?;
+        let (w, h) = (
+            (r.right - r.left) / BEHIND_SCALE,
+            (r.bottom - r.top) / BEHIND_SCALE,
+        );
+        if w <= 0 || h <= 0 || self.small.is_empty() {
+            return None;
+        }
+        let area = &self.area;
+        let monitor = (area.right - area.left, area.bottom - area.top);
+        let (sw, sh) = self.size;
+        Some(image::RgbImage::from_fn(w as u32, h as u32, |x, y| {
+            let middle = |n: u32| n as i32 * BEHIND_SCALE + BEHIND_SCALE / 2;
+            let at = (
+                (r.left - area.left + middle(x)).clamp(0, monitor.0 - 1),
+                (r.top - area.top + middle(y)).clamp(0, monitor.1 - 1),
+            );
+            let (x, y) = unrotated(self.rotation, at, monitor);
+            let x = ((x / BEHIND_SCALE) as usize).min(sw - 1);
+            let y = ((y / BEHIND_SCALE) as usize).min(sh - 1);
+            let [b, g, r, _] = self.small[y * sw + x];
+            image::Rgb([r, g, b])
+        }))
+    }
+}
+
+/// Where the inside of our window (without a title bar) is on the screen.
+fn client_area(window: WindowHandle) -> Option<RECT> {
+    let mut r = RECT::default();
+    let mut origin = POINT::default();
+    // SAFETY: both are writable locals; hwnd is our own window.
+    unsafe {
+        GetClientRect(window.hwnd(), &mut r).ok()?;
+        ClientToScreen(window.hwnd(), &mut origin).ok().ok()?;
+    }
+    Some(RECT {
+        left: origin.x,
+        top: origin.y,
+        right: origin.x + r.right,
+        bottom: origin.y + r.bottom,
+    })
+}
+
+/// This program's own window with this title, if it is open.
+pub fn own_window_titled(title: &str) -> Option<WindowHandle> {
+    let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
+    let mut owner = 0;
+    // SAFETY: `title` is null-terminated and outlives the call; `owner` is
+    // writable.
+    unsafe {
+        let hwnd = FindWindowW(None, PCWSTR(title.as_ptr())).ok()?;
+        GetWindowThreadProcessId(hwnd, Some(&mut owner));
+        (owner == std::process::id())
+            .then(|| WindowHandle::from_raw(hwnd.0 as isize))
+            .flatten()
+    }
+}
+
+/// Colour a window's title bar and its text, so it goes with what is under
+/// it. Windows 11 only; fails harmlessly before.
+pub fn set_title_bar(window: WindowHandle, bar: [u8; 3], text: [u8; 3]) {
+    for (what, [r, g, b]) in [(DWMWA_CAPTION_COLOR, bar), (DWMWA_TEXT_COLOR, text)] {
+        let color = u32::from_le_bytes([r, g, b, 0]);
+        // SAFETY: our own window; the pointer is to a local of the size given.
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                window.hwnd(),
+                what,
+                &color as *const u32 as *const c_void,
+                4,
+            )
+        };
+    }
+}
+
+/// Where a point on a turned monitor is in its frames, which Windows gives
+/// unturned. `size` is the monitor's as seen.
+fn unrotated(rotation: DXGI_MODE_ROTATION, (x, y): (i32, i32), (w, h): (i32, i32)) -> (i32, i32) {
+    match rotation {
+        DXGI_MODE_ROTATION_ROTATE90 => (y, w - 1 - x),
+        DXGI_MODE_ROTATION_ROTATE180 => (w - 1 - x, h - 1 - y),
+        DXGI_MODE_ROTATION_ROTATE270 => (h - 1 - y, x),
+        _ => (x, y),
+    }
+}
+
+/// One small picture of the screen behind our window: an eighth of the size
+/// each way, averaged down by Windows. Shows our own window too, unless it
+/// is hidden or left out (see [`watch_behind`]).
+fn behind_window(window: WindowHandle) -> Option<image::RgbImage> {
+    let r = client_area(window)?;
+    let (sw, sh) = (r.right - r.left, r.bottom - r.top);
+    let (w, h) = (sw / BEHIND_SCALE, sh / BEHIND_SCALE);
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let mut info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h, // top row first
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bgrx = vec![0u8; (w * h * 4) as usize];
+    // SAFETY: every handle made here is released here; `bgrx` holds exactly
+    // the w × h 32-bit pixels that `info` describes.
+    let copied = unsafe {
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, w, h);
+        let before = SelectObject(mem, bitmap.into());
+        SetStretchBltMode(mem, HALFTONE);
+        let drawn = StretchBlt(
+            mem,
+            0,
+            0,
+            w,
+            h,
+            Some(screen),
+            r.left,
+            r.top,
+            sw,
+            sh,
+            SRCCOPY,
+        );
+        SelectObject(mem, before);
+        let rows = GetDIBits(
+            mem,
+            bitmap,
+            0,
+            h as u32,
+            Some(bgrx.as_mut_ptr() as *mut c_void),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        drawn.as_bool() && rows == h
+    };
+    if !copied {
+        return None;
+    }
+    let rgb = bgrx
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| [p[2], p[1], p[0]])
+        .collect();
+    image::RgbImage::from_raw(w as u32, h as u32, rgb)
 }
 
 const POPUP_SUBCLASS_ID: usize = 0xC0_7A47;
@@ -782,6 +1234,18 @@ mod tests {
     fn null_handle_is_rejected() {
         assert!(WindowHandle::from_raw(0).is_none());
         assert!(WindowHandle::from_raw(42).is_some());
+    }
+
+    #[test]
+    fn turned_monitors_are_read_the_right_way_up() {
+        // A 4 × 3 monitor as seen; its top-left and top-right corners.
+        let at = |r, p| unrotated(r, p, (4, 3));
+        assert_eq!(at(DXGI_MODE_ROTATION(1), (3, 0)), (3, 0));
+        assert_eq!(at(DXGI_MODE_ROTATION_ROTATE90, (0, 0)), (0, 3));
+        assert_eq!(at(DXGI_MODE_ROTATION_ROTATE90, (3, 0)), (0, 0));
+        assert_eq!(at(DXGI_MODE_ROTATION_ROTATE180, (0, 0)), (3, 2));
+        assert_eq!(at(DXGI_MODE_ROTATION_ROTATE270, (0, 0)), (2, 0));
+        assert_eq!(at(DXGI_MODE_ROTATION_ROTATE270, (3, 0)), (2, 3));
     }
 
     #[test]
