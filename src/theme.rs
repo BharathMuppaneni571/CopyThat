@@ -495,9 +495,9 @@ pub fn window_edge(c: &Palette) -> Color32 {
 /// The light on a pane of glass: a thin line just inside the window's
 /// outline, bright along the top edge and fading down the sides, as if lit
 /// from above.
-pub fn glass_rim(painter: &egui::Painter, window: Rect, dark: bool) {
+pub fn glass_rim(painter: &egui::Painter, window: Rect, radius: u8, dark: bool) {
     let rect = window.shrink(1.5);
-    let radius = f32::from(window_radius().saturating_sub(1));
+    let radius = f32::from(radius.saturating_sub(1));
     let mut points = Vec::new();
     egui::epaint::tessellator::path::rounded_rectangle(
         &mut points,
@@ -569,8 +569,10 @@ fn sheen_strength(dark: bool) -> f32 {
 /// of glass even over a plain dark desktop. Without a picture only the tint:
 /// the light would cost text too much contrast over a white desktop.
 /// `radius` is the window's own corner radius (0 with a system frame).
+/// `rect` is the part of the `window` the pane covers.
 pub fn glass_pane(
     rect: Rect,
+    window: Rect,
     radius: u8,
     behind: Option<egui::TextureId>,
     c: &Palette,
@@ -578,13 +580,14 @@ pub fn glass_pane(
     let corner = CornerRadius::same(radius);
     let mut layers = Vec::new();
     if let Some(id) = behind {
-        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        let part = |at: egui::Pos2| ((at - window.min) / window.size()).to_pos2();
+        let part = Rect::from_min_max(part(rect.min), part(rect.max));
         // The picture is drawn multiplied by this grey.
         let depth = frost_depth(glass().unwrap_or(GLASS_MAX), c.dark);
         let dim = Color32::from_gray((255.0 * depth / FROST_DEPTH).round() as u8);
         layers.push(
             egui::epaint::RectShape::filled(rect, corner, dim)
-                .with_texture(id, whole)
+                .with_texture(id, part)
                 .into(),
         );
     }
@@ -1610,6 +1613,14 @@ pub fn warning(ui: &mut Ui, text: &str) {
         });
 }
 
+/// Let the system move the window with the pointer. It may keep the button's
+/// release to itself (macOS, Linux), so egui's own drag ends here; else the
+/// next one would not start.
+pub fn drag_window(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    ctx.stop_dragging();
+}
+
 /// Small square icon button (info, plus, settings) with window-matched corners.
 /// Draws an icon into a rect in a colour.
 pub type IconPainter = fn(&Ui, Rect, Color32);
@@ -2064,6 +2075,21 @@ pub fn icon_warning(ui: &Ui, r: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn part_of_a_pane_shows_its_part_of_the_picture() {
+        let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 100.0));
+        let part = Rect::from_min_max(pos2(50.0, 50.0), pos2(200.0, 100.0));
+        let picture = Some(egui::TextureId::User(1));
+        let egui::Shape::Vec(layers) = glass_pane(part, window, 0, picture, &DARK) else {
+            panic!("a pane is layers");
+        };
+        let egui::Shape::Rect(shape) = &layers[0] else {
+            panic!("the picture is at the back");
+        };
+        let uv = shape.brush.as_ref().unwrap().uv;
+        assert_eq!(uv, Rect::from_min_max(pos2(0.25, 0.5), pos2(1.0, 1.0)));
+    }
 
     #[test]
     fn lerp_endpoints() {

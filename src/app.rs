@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::behind::Behind;
 use crate::clipboard::{self, Captured, ClipEvent, WatcherCmd, WatcherShared};
+use crate::dock::{self, Dock, Phase};
 use crate::editor::{EditorArgs, EditorLook};
 use crate::hotkey::{self, Hotkeys, Slot};
 use crate::i18n::{t, tf};
@@ -151,6 +152,11 @@ pub struct CopyThatApp {
     /// When a popup kept on top last checked which app has focus.
     other_app_checked: Option<Instant>,
     preview_was_open: bool,
+    /// Kept on top: the popup's shrinking to an icon and back.
+    dock: Dock,
+    /// Every monitor in pixels (Windows is asked when needed).
+    #[cfg(not(windows))]
+    monitors: Vec<egui::Rect>,
     /// What is behind the glass, blurred (see `look_behind`).
     behind: Option<Behind>,
     /// The system's own blur behind the glass is on (macOS, KDE).
@@ -217,6 +223,9 @@ impl CopyThatApp {
             has_focus: false,
             other_app_checked: None,
             preview_was_open: false,
+            dock: Dock::default(),
+            #[cfg(not(windows))]
+            monitors: Vec::new(),
             behind: None,
             system_blur: false,
             behind_editor: false,
@@ -313,7 +322,9 @@ impl CopyThatApp {
         self.remove_missing_images();
         // Never "restore focus" to ourselves.
         self.prev_window = prev_window.filter(|w| Some(*w) != self.own_window);
+        let out_of_icon = !self.visible && self.open_at_icon(ctx);
         if !self.visible
+            && !out_of_icon
             && let Some(own) = self.own_window
             && !win32::center_on_cursor_monitor(own)
         {
@@ -329,6 +340,7 @@ impl CopyThatApp {
             }
         }
         if !self.visible {
+            self.dock.opened_at = Some(Instant::now());
             // Pick up the paused glass where it can; else start it.
             let resumed = self.behind.as_mut().is_some_and(|b| b.resume(ctx));
             if !resumed {
@@ -342,6 +354,79 @@ impl CopyThatApp {
         // Focus is taken in `pursue_focus` once the window is really shown.
         self.focus_requested_at = Some(Instant::now());
         ctx.request_repaint();
+    }
+
+    /// Kept on top, the popup opens where its icon was last left.
+    fn open_at_icon(&mut self, ctx: &egui::Context) -> bool {
+        if !self.store.settings.keep_on_top {
+            return false;
+        }
+        let Some((icon, area)) = self.icon_home(ctx) else {
+            return false;
+        };
+        let ppp = ctx.pixels_per_point();
+        let at = dock::unfold(icon, WINDOW_SIZE.into(), area);
+        self.dock.icon_at = icon - at;
+        self.dock.grown = Some((pixels(at, ppp), pixels(icon, ppp)));
+        // At once on Windows: the glass looks behind the window right away.
+        #[cfg(windows)]
+        if let Some(own) = self.own_window {
+            win32::move_window(own, pixels(at, ppp));
+        }
+        #[cfg(not(windows))]
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(at));
+        true
+    }
+
+    /// Where the user last left the icon, on a screen that is there now, and
+    /// that screen.
+    fn icon_home(&self, ctx: &egui::Context) -> Option<(egui::Pos2, egui::Rect)> {
+        let [x, y] = self.store.settings.dock_at?;
+        let at = egui::pos2(x as f32, y as f32) / ctx.pixels_per_point();
+        let icon = egui::Rect::from_min_size(at, dock::ICON_SIZE);
+        let area = self.screen_area(ctx, icon.center())?;
+        let at = dock::bring_back(icon, area).map_or(at, |to| dock::settle(to, area));
+        Some((at, area))
+    }
+
+    /// Remember where the user left the icon.
+    fn set_icon_home(&mut self, ctx: &egui::Context, at: egui::Pos2) {
+        self.store.settings.dock_at = Some(pixels(at, ctx.pixels_per_point()));
+        self.store.settings_changed();
+    }
+
+    /// Keep the icon in front, but hidden while another app is full screen
+    /// under it (Windows).
+    /// Elsewhere the system keeps full-screen apps in front by itself.
+    #[cfg(windows)]
+    fn make_way(&mut self, ctx: &egui::Context) {
+        let Some(own) = self.own_window else { return };
+        let called = self.focus_requested_at.is_some();
+        let resting = self.visible
+            && self.dock.phase == Phase::Icon
+            && self.dock.dragged.is_none()
+            && !called;
+        if resting {
+            let left = |at: Instant| at.saturating_duration_since(Instant::now());
+            let wait = self.dock.check_at.map_or(Duration::ZERO, left);
+            if !wait.is_zero() {
+                ctx.request_repaint_after(wait);
+                return;
+            }
+            self.dock.check_at = Some(Instant::now() + dock::FULLSCREEN_CHECK);
+            ctx.request_repaint_after(dock::FULLSCREEN_CHECK);
+        }
+        let tuck = resting && win32::window_middle(own).is_some_and(win32::fullscreen_at);
+        if resting || tuck != self.dock.tucked {
+            // Each time: another window that is always on top covers the icon
+            // when it is used.
+            win32::show_quietly(own, !tuck);
+        }
+        if tuck != self.dock.tucked {
+            tracing::debug!("full-screen app over the icon: {tuck}");
+            self.dock.tucked = tuck;
+            ctx.request_repaint();
+        }
     }
 
     /// Give the freshly shown popup keyboard focus. Plain SetForegroundWindow
@@ -395,7 +480,9 @@ impl CopyThatApp {
     /// Start showing what is behind the glass window, blurred and live.
     fn look_behind(&mut self, ctx: &egui::Context) {
         self.behind = None;
+        // The icon is solid.
         if crate::theme::glass().is_some()
+            && !self.dock.is_icon()
             && let Some(own) = self.own_window
         {
             let mut behind = Behind::watch(ctx, own);
@@ -426,7 +513,7 @@ impl CopyThatApp {
 
     /// The popup is kept on top (Keep on top) but another app has focus.
     fn kept_in_background(&self) -> bool {
-        self.store.settings.keep_on_top && !self.has_focus
+        self.store.settings.keep_on_top && (!self.has_focus || self.dock.is_away())
     }
 
     /// Bring a popup kept on top forward again, with focus in the search,
@@ -474,7 +561,216 @@ impl CopyThatApp {
             self.ui.about.open = false;
             self.ui.settings_panel.close_preview();
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            if std::mem::take(&mut self.dock).is_icon() {
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(WINDOW_SIZE.into()));
+            }
         }
+    }
+
+    /// Kept on top: shrink to an icon while the popup is not used, and grow
+    /// back when the icon is clicked or the popup is called.
+    fn move_dock(&mut self, ui: &egui::Ui) {
+        let ctx = ui.ctx();
+        let ppp = ctx.pixels_per_point();
+        let called = self.focus_requested_at.is_some();
+        let (pointer, down, pointer_moved) = ctx.input(|i| {
+            let moved = |e: &egui::Event| matches!(e, egui::Event::PointerMoved(_));
+            let p = &i.pointer;
+            (p.hover_pos(), p.any_down(), i.events.iter().any(moved))
+        });
+        let window_at = ctx.input(|i| i.viewport().outer_rect).map(|r| r.min);
+        self.dock.still = self.store.settings.reduce_motion == Some(true);
+        let (_, moving) = self.dock.progress();
+        if moving {
+            ctx.request_repaint();
+            return;
+        }
+        match self.dock.phase {
+            Phase::Growing(_) => {
+                self.dock.phase = Phase::Open;
+                self.dock.opened_at = Some(Instant::now());
+            }
+            Phase::Shrinking(_) => {
+                self.dock.phase = Phase::Icon;
+                // Smaller first: a tall window is kept off the screen's end.
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(dock::ICON_SIZE));
+                if let Some(at) = window_at {
+                    let at = match self.dock.grown {
+                        Some((_, [x, y])) if !self.dock.moved => {
+                            egui::pos2(x as f32, y as f32) / ppp
+                        }
+                        _ => at,
+                    };
+                    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(at));
+                    // A window that opened in the middle sends its icon to
+                    // where the user keeps it; one the user moved keeps it.
+                    let to = if self.dock.moved {
+                        let middle = at + dock::ICON_SIZE / 2.0;
+                        let area = self.screen_area(ctx, middle);
+                        let to = area.map_or(at, |area| dock::settle(at, area));
+                        self.set_icon_home(ctx, to);
+                        to
+                    } else if self.dock.grown.is_none() {
+                        self.icon_home(ctx).map_or(at, |(home, _)| home)
+                    } else {
+                        at
+                    };
+                    self.dock.settling = (to != at).then(|| (Instant::now(), at, to));
+                }
+                self.look_behind(ctx); // stops it
+                ctx.request_repaint();
+            }
+            Phase::Unfolding => {
+                // Still icon-sized until the system has resized the window.
+                if ui.max_rect().width() > WINDOW_SIZE[0] * 0.9 {
+                    self.dock.phase = Phase::Growing(Instant::now());
+                    self.look_behind(ctx);
+                    // The first look takes a moment: do not skip frames.
+                    self.dock.phase = Phase::Growing(Instant::now());
+                }
+                ctx.request_repaint();
+            }
+            Phase::Open => {
+                let opened = self.dock.opened_at;
+                let placing = opened.is_some_and(|at| at.elapsed() < dock::PLACING);
+                if let Some(at) = window_at.filter(|_| !down) {
+                    let window = egui::Rect::from_min_size(at, WINDOW_SIZE.into());
+                    if placing {
+                        if let Some((window, _)) = &mut self.dock.grown {
+                            *window = pixels(at, ppp);
+                        }
+                    } else if self.store.settings.keep_on_top
+                        && let Some(area) = self.screen_area(ctx, window.center())
+                        && let Some(to) = dock::bring_back(window, area)
+                    {
+                        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(to));
+                    }
+                }
+                let away = self.store.settings.keep_on_top
+                    && !called
+                    && !self.has_focus
+                    && pointer.is_none()
+                    && !self.behind_editor
+                    && !self.ui.settings_panel.preview_open();
+                match self.dock.waited(away, dock::AWAY_DELAY) {
+                    Ok(()) => {
+                        self.dock.shrink(window_at.map(|at| pixels(at, ppp)));
+                        ctx.request_repaint();
+                    }
+                    Err(Some(left)) => ctx.request_repaint_after(left),
+                    Err(None) => {}
+                }
+            }
+            Phase::Icon => {
+                let icon = egui::Rect::from_min_size(ui.max_rect().min, dock::ICON_SIZE);
+                let icon = egui::Rect::from_center_size(icon.center(), dock::LOGO_SIZE);
+                let resp = ui
+                    .interact(
+                        icon,
+                        egui::Id::unique("copythat-dock"),
+                        egui::Sense::click_and_drag(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::Move);
+                self.dock.hovered = resp.hovered();
+                let screen = window_at.and_then(|at| {
+                    let icon = egui::Rect::from_min_size(at, dock::ICON_SIZE);
+                    Some((icon, self.screen_area(ctx, icon.center())?))
+                });
+                if resp.drag_started() {
+                    self.dock.settling = None;
+                    self.dock.dragged = window_at.map(|at| (at, false));
+                    crate::theme::drag_window(ctx);
+                } else if let Some((before, taken)) = self.dock.dragged {
+                    // macOS and Linux keep the button's release to themselves.
+                    // The pointer then comes back (X11), or moves over an icon
+                    // that stays put.
+                    let back = taken && pointer.is_some();
+                    let still = pointer_moved && window_at == Some(before);
+                    if !down || back || still {
+                        self.dock.dragged = None;
+                        if let Some((icon, area)) = screen {
+                            let at = icon.min;
+                            let to = dock::settle(at, area);
+                            self.set_icon_home(ctx, to);
+                            self.dock.settling = (to != at).then(|| (Instant::now(), at, to));
+                        }
+                    } else {
+                        let taken = taken || pointer.is_none();
+                        self.dock.dragged = window_at.map(|at| (at, taken));
+                        ctx.request_repaint_after(Duration::from_millis(100));
+                    }
+                } else if self.dock.settling.is_none()
+                    && let Some((icon, area)) = screen
+                    && let Some(to) = dock::bring_back(icon, area)
+                {
+                    // Its monitor is gone or smaller. Not remembered, so it
+                    // is back in its place when the monitor is.
+                    let to = dock::settle(to, area);
+                    self.dock.settling = Some((Instant::now(), icon.min, to));
+                }
+                if resp.clicked() {
+                    self.focus_requested_at = Some(Instant::now());
+                }
+                if self.focus_requested_at.is_some() {
+                    self.unfold(ctx, window_at);
+                } else if let Some(at) = self.dock.settled_to() {
+                    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(at));
+                    ctx.request_repaint();
+                } else if self.has_focus
+                    && self.dock.dragged.is_none()
+                    && pointer.is_none_or(|at| !icon.contains(at))
+                    && let Some(prev) = self.prev_window
+                {
+                    // Typing goes to the user's app, not to an icon. Not under
+                    // the pointer: a press gives focus first, and dragging
+                    // needs it.
+                    paste::restore_focus(prev);
+                    // That app may be always on top too, and now cover the icon.
+                    let soon = Duration::from_millis(150);
+                    self.dock.check_at = Some(Instant::now() + soon);
+                    ctx.request_repaint_after(soon);
+                }
+            }
+        }
+    }
+
+    /// Make the system window full size again, on screen and over the icon.
+    fn unfold(&mut self, ctx: &egui::Context, icon: Option<egui::Pos2>) {
+        self.dock.phase = Phase::Unfolding;
+        self.dock.hovered = false;
+        self.dock.dragged = None;
+        // Called while on its way: open where it was going.
+        let icon = self.dock.settling.take().map(|(_, _, to)| to).or(icon);
+        self.dock.icon_at = egui::Vec2::ZERO;
+        self.dock.grown = None;
+        let area = icon.and_then(|at| self.screen_area(ctx, at + dock::ICON_SIZE / 2.0));
+        if let (Some(icon), Some(area)) = (icon, area) {
+            let ppp = ctx.pixels_per_point();
+            let at = dock::unfold(icon, WINDOW_SIZE.into(), area);
+            self.dock.icon_at = icon - at;
+            self.dock.grown = Some((pixels(at, ppp), pixels(icon, ppp)));
+            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(at));
+        }
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(WINDOW_SIZE.into()));
+        ctx.request_repaint();
+    }
+
+    /// The screen at or nearest to a point (without the taskbar on Windows),
+    /// in points.
+    fn screen_area(&self, ctx: &egui::Context, at: egui::Pos2) -> Option<egui::Rect> {
+        let ppp = ctx.pixels_per_point();
+        #[cfg(windows)]
+        let area = {
+            let [l, t, r, b] = win32::work_area_at(pixels(at, ppp))?.map(|v| v as f32);
+            egui::Rect::from_min_max(egui::pos2(l, t), egui::pos2(r, b))
+        };
+        #[cfg(not(windows))]
+        let area = {
+            let far = |m: &egui::Rect| m.distance_sq_to_pos(at * ppp);
+            let nearest = |a: &&egui::Rect, b: &&egui::Rect| far(a).total_cmp(&far(b));
+            *self.monitors.iter().min_by(nearest)?
+        };
+        Some(area / ppp)
     }
 
     /// Hide and hand focus back to the window the user came from.
@@ -597,6 +893,9 @@ impl CopyThatApp {
                 _ => None,
             };
             self.store.mark_latest(ev.source_app.clone(), expires_at);
+            if self.dock.is_icon() {
+                self.dock.pulsed_at = Some(Instant::now());
+            }
         }
         if ev.manual {
             let note = match &ev.captured {
@@ -1596,6 +1895,11 @@ impl CopyThatApp {
             SettingsAction::SetKeepOnTop(on) => {
                 self.store.settings.keep_on_top = on;
                 self.store.settings_changed();
+                if on {
+                    let at = ctx.input(|i| i.viewport().outer_rect).map(|r| r.min);
+                    self.dock
+                        .shrink(at.map(|at| pixels(at, ctx.pixels_per_point())));
+                }
                 ctx.request_repaint();
             }
             SettingsAction::SetCornerStyle(style) => {
@@ -1831,6 +2135,12 @@ impl CopyThatApp {
     }
 }
 
+/// A point on the screen in whole pixels.
+fn pixels(at: egui::Pos2, pixels_per_point: f32) -> [i32; 2] {
+    let at = (at * pixels_per_point).round();
+    [at.x as i32, at.y as i32]
+}
+
 /// Copy a folder tree.
 fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
@@ -1850,10 +2160,26 @@ fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
 impl eframe::App for CopyThatApp {
     /// Runs every frame and also while the window is hidden (eframe calls it
     /// after `request_repaint`), so events are handled even with no popup.
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    #[cfg_attr(windows, allow(unused_variables))]
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        #[cfg(not(windows))]
+        if let Some(window) = frame.winit_window() {
+            self.monitors = window
+                .available_monitors()
+                .map(|m| {
+                    let (at, size) = (m.position(), m.size());
+                    egui::Rect::from_min_size(
+                        egui::pos2(at.x as f32, at.y as f32),
+                        egui::vec2(size.width as f32, size.height as f32),
+                    )
+                })
+                .collect();
+        }
         self.focus_pending_editor();
         self.drain_events(ctx);
         self.enforce_hidden(ctx);
+        #[cfg(windows)]
+        self.make_way(ctx);
         if self.startup_checks == 0
             && let Some(spec) = self.dev_open.take()
         {
@@ -1889,11 +2215,12 @@ impl eframe::App for CopyThatApp {
         }
         self.take_behind(&ctx);
         let glass = crate::theme::glass().is_some();
-        if glass != self.system_blur {
-            self.system_blur = glass;
+        let blur = glass && self.dock.phase == Phase::Open;
+        if blur != self.system_blur {
+            self.system_blur = blur;
             // macOS and KDE on Wayland; does nothing elsewhere.
             if let Some(window) = frame.winit_window() {
-                window.set_blur(glass);
+                window.set_blur(blur);
             }
         }
 
@@ -1943,6 +2270,7 @@ impl eframe::App for CopyThatApp {
             }
             _ => {}
         }
+        self.move_dock(ui);
         self.pursue_focus(&ctx);
         // Keep the "N min ago" labels fresh while the popup is open.
         ctx.request_repaint_after(Duration::from_secs(30));
@@ -1953,18 +2281,54 @@ impl eframe::App for CopyThatApp {
         // Windows 11's own corner and border are off, see
         // `win32::style_popup_window`.
         let pal = crate::theme::p();
-        let radius = crate::theme::window_radius();
-        let under = ui.painter().add(egui::Shape::Noop);
-        let shown = egui::Frame::new()
-            .fill(if glass {
-                egui::Color32::TRANSPARENT // see `glass_pane`
-            } else {
-                pal.surface
-            })
-            .stroke(egui::Stroke::new(1.0, crate::theme::window_edge(&pal)))
-            .corner_radius(egui::CornerRadius::same(radius))
-            .inner_margin(egui::Margin::symmetric(12, 10))
-            .show(ui, |ui| {
+        // Kept on top it shrinks to an icon, `e` of the way.
+        let window = ui.max_rect();
+        let (e, _) = self.dock.progress();
+        let icon_at = if window.width() > WINDOW_SIZE[0] * 0.9 {
+            self.dock.icon_at
+        } else {
+            egui::Vec2::ZERO
+        };
+        let icon = egui::Rect::from_min_size(window.min + icon_at, dock::ICON_SIZE);
+        // It swells a little under the pointer and when a copy is saved.
+        let hover = ctx.animate_bool_with_time(
+            egui::Id::unique("copythat-dock-hover"),
+            self.dock.hovered,
+            0.12,
+        );
+        let pulse = self.dock.pulse();
+        let swell = self.dock.swell(hover, pulse.unwrap_or(0.0));
+        let card = dock::card(window, icon, e, swell);
+        let radius = dock::radius(e, swell);
+        let corner = egui::CornerRadius::same(radius);
+        if glass {
+            let behind = self.behind.as_ref().and_then(Behind::picture);
+            let pane = crate::theme::glass_pane(card, window, radius, behind, &pal);
+            ui.painter().add(pane);
+        }
+        // The icon has no outline: the logo has its own.
+        let edge = |c: egui::Color32| c.gamma_multiply(1.0 - e);
+        let solid = if glass { e } else { 1.0 };
+        ui.painter().rect(
+            card,
+            corner,
+            pal.surface.gamma_multiply(solid),
+            egui::Stroke::new(1.0, edge(crate::theme::window_edge(&pal))),
+            egui::StrokeKind::Inside,
+        );
+        let actions = if self.dock.is_icon() {
+            Vec::new()
+        } else {
+            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(window));
+            if e > 0.0 {
+                // Inside the rounded corners.
+                ui.shrink_clip_rect(card.shrink(0.3 * f32::from(radius)));
+                ui.multiply_opacity((1.0 - 1.5 * e).max(0.0));
+            }
+            self.ui.logo_away = e > 0.0;
+            // 1 px for the outline.
+            let margin = egui::Margin::symmetric(13, 11);
+            let content = egui::Frame::new().inner_margin(margin).show(&mut ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 let data = PopupData {
                     store: &self.store,
@@ -1978,23 +2342,34 @@ impl eframe::App for CopyThatApp {
                 };
                 self.ui.show(ui, &data)
             });
+            content.inner
+        };
         // In dark mode a faint light edge just inside the border, as macOS
         // draws on dark windows, so the window's shape reads against a
         // dark desktop.
         if glass {
-            let behind = self.behind.as_ref().and_then(Behind::picture);
-            let pane = crate::theme::glass_pane(shown.response.rect, radius, behind, &pal);
-            ui.painter().set(under, pane);
-            crate::theme::glass_rim(ui.painter(), shown.response.rect, pal.dark);
+            let mut rim = ui.painter().clone();
+            rim.multiply_opacity(1.0 - e);
+            crate::theme::glass_rim(&rim, card, radius, pal.dark);
         } else if pal.dark {
             ui.painter().rect_stroke(
-                shown.response.rect.shrink(1.0),
+                card.shrink(1.0),
                 egui::CornerRadius::same(radius.saturating_sub(1)),
-                egui::Stroke::new(1.0, egui::Color32::from_white_alpha(14)),
+                egui::Stroke::new(1.0, edge(egui::Color32::from_white_alpha(14))),
                 egui::StrokeKind::Inside,
             );
         }
-        let actions = shown.inner;
+        if e > 0.0
+            && let Some(logo) = self.ui.logo(&ctx)
+        {
+            egui::Image::new(&logo).paint_at(ui, dock::logo(window, icon, e, swell));
+        }
+        if let Some(pulse) = pulse {
+            let ring = egui::Stroke::new(2.0, pal.accent.gamma_multiply(pulse));
+            ui.painter()
+                .circle_stroke(icon.center(), dock::ICON_SIZE.x / 2.0 - 1.0, ring);
+            ctx.request_repaint();
+        }
         for a in actions {
             self.apply_ui_action(&ctx, a);
             if !self.visible {

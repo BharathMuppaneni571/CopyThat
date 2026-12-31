@@ -9,6 +9,7 @@ pub mod about;
 pub mod app;
 pub mod behind;
 pub mod clipboard;
+pub mod dock;
 pub mod editor;
 pub mod hotkey;
 pub mod i18n;

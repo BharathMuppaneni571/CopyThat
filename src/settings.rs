@@ -117,6 +117,9 @@ pub struct Settings {
     /// The popup stays open above other apps instead of closing when it
     /// loses focus (the pin button in the header).
     pub keep_on_top: bool,
+    /// Where the user last left the icon of a window kept on top, in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dock_at: Option<[i32; 2]>,
 }
 
 /// Light, dark, or whatever the system uses.
@@ -190,6 +193,7 @@ impl Default for Settings {
             glass_opacity: DEFAULT_GLASS_OPACITY,
             glass_text_color: None,
             keep_on_top: false,
+            dock_at: None,
         }
     }
 }
@@ -764,7 +768,7 @@ impl SettingsPanel {
                         .send_viewport_cmd(egui::ViewportCommand::SetTheme(mode));
                 }
                 if behind.is_some() {
-                    let pane = theme::glass_pane(ui.max_rect(), 0, behind, &c);
+                    let pane = theme::glass_pane(ui.max_rect(), ui.max_rect(), 0, behind, &c);
                     ui.painter().add(pane);
                 }
                 egui::Frame::new()
@@ -1540,7 +1544,7 @@ impl SettingsPanel {
             ui,
             t("Keep on top"),
             Some(t(
-                "The window stays open above other apps until you close it. The pin at the top does the same.",
+                "The window stays above other apps and shrinks to an icon you can drag while you are not using it. The pin at the top does the same.",
             )),
             &mut on_top,
         ) {
@@ -1552,7 +1556,13 @@ impl SettingsPanel {
         ui.add_space(6.0);
         theme::section_title(ui, t("Motion"));
         let mut reduce = theme::reduce_motion();
-        let hint = if s.reduce_motion.is_none() {
+        // The system's setting does not stop the pin's animation (`dock.rs`).
+        let pin_moves = s.reduce_motion.is_none() && reduce;
+        let hint = if pin_moves {
+            t(
+                "Things fade but don't slide or grow. Follows your system setting, except when the pinned window shrinks and grows.",
+            )
+        } else if s.reduce_motion.is_none() {
             t("Things fade but don't slide or grow. Follows your system setting.")
         } else {
             t("Things fade but don't slide or grow.")
@@ -1560,15 +1570,22 @@ impl SettingsPanel {
         if theme::toggle_row(ui, t("Reduce motion"), Some(hint), &mut reduce) {
             out.push(SettingsAction::SetReduceMotion(Some(reduce)));
         }
-        if s.reduce_motion.is_some() {
-            let follow = ui.link(
-                egui::RichText::new(t("Follow system setting"))
+        let link = if pin_moves {
+            Some((t("Stop that animation too"), Some(true)))
+        } else if s.reduce_motion.is_some() {
+            Some((t("Follow system setting"), None))
+        } else {
+            None
+        };
+        if let Some((label, choice)) = link {
+            let link = ui.link(
+                egui::RichText::new(label)
                     .font(theme::regular(theme::size::SECONDARY))
                     .color(theme::p().accent_text)
                     .underline(),
             );
-            if follow.clicked() {
-                out.push(SettingsAction::SetReduceMotion(None));
+            if link.clicked() {
+                out.push(SettingsAction::SetReduceMotion(choice));
             }
         }
 
@@ -2084,6 +2101,7 @@ mod tests {
             glass_opacity: 65,
             glass_text_color: Some("#FFFFFF".into()),
             keep_on_top: true,
+            dock_at: Some([-1200, 40]),
             ..Settings::default()
         };
         let json = serde_json::to_string(&s).unwrap();
@@ -2092,6 +2110,7 @@ mod tests {
         assert_eq!(back.glass(), Some(65));
         assert_eq!(back.glass_text(), Some([255, 255, 255]));
         assert!(back.keep_on_top);
+        assert_eq!(back.dock_at, Some([-1200, 40]));
     }
 
     #[test]

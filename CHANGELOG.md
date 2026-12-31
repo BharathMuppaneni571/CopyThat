@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.0.14 — Keep on top shrinks to an icon
+
+Changed
+- Keep on top now saves space: the window shrinks into a small round icon,
+  at its top left corner, when you pin it and whenever you are not using it.
+  Drag the icon anywhere; near an edge or corner of the screen it lines up
+  with it. Click the icon, or press the hotkey, and the window grows out of
+  it, always fully on screen, and stays open while you work in it. The
+  animation plays unless Reduce motion is turned on in CopyThat itself, and
+  the Reduce motion switch now says so and offers to stop it.
+- The icon stays where you left it, also after Esc or a restart, and comes
+  back on screen when a monitor is unplugged or changes size.
+- The icon pulses when a copy is saved and grows a little under the pointer.
+- On Windows the icon hides while another app is full screen, and stays in
+  front of other windows that are always on top.
+
+Fixed
+- The logo at the top of the window is drawn smoothly.
+- On Linux, clicks on the buttons at the top of the window are no longer
+  lost, and the window can be dragged again right after a drag.
+
 ## v0.0.13 — Live glass everywhere and a Theme switch
 
 Added

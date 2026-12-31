@@ -45,7 +45,7 @@ All versions and release notes are on the [Releases page](https://github.com/Bha
 - **Image history.** Copied pictures get thumbnails. Open one in a zoomable viewer from its row, or any stored file from Settings → Storage.
 - **Storage limits.** Cap history by entries and disk space; oldest unpinned entries go first.
 - **Looks native.** Follows your light/dark mode, or stays light or dark if you prefer, with your own accent colours.
-- **Glass and Keep on top.** Make the window frosted glass with your own opacity and text colour, and pin it open above other apps.
+- **Glass and Keep on top.** Make the window frosted glass with your own opacity and text colour, and pin it above other apps, where it shrinks to an icon you can drag until you click it.
 - **16 languages.** English, Español, Français, Deutsch, Português, Italiano, 日本語, 简体中文, हिन्दी, বাংলা, ગુજરાતી, ಕನ್ನಡ, മലയാളം, मराठी, தமிழ், తెలుగు.
 - **Self-contained.** One native app in the tray, OCR model included. No services, no admin rights, no runtime to install.
 

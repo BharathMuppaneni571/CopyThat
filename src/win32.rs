@@ -57,11 +57,12 @@ use windows::Win32::UI::Shell::{
     SetWindowSubclass, Shell_NotifyIconW, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowRect,
-    GetWindowThreadProcessId, IDYES, IsIconic, IsWindow, IsWindowVisible, MB_ICONERROR,
-    MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW, SW_RESTORE,
-    SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SetForegroundWindow, SetWindowPos, ShowWindow, WM_NCCALCSIZE,
+    FindWindowW, GA_ROOT, GWL_STYLE, GetAncestor, GetClassNameW, GetClientRect, GetCursorPos,
+    GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IDYES, IsIconic,
+    IsWindow, IsWindowVisible, MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
+    MB_YESNO, MINMAXINFO, MessageBoxW, SW_RESTORE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
+    WM_GETMINMAXINFO, WM_NCCALCSIZE, WS_CAPTION, WindowFromPoint,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowDisplayAffinity,
@@ -229,6 +230,115 @@ pub fn restore_foreground(target: WindowHandle) -> bool {
     now == hwnd
 }
 
+/// A monitor without its taskbar, in physical pixels.
+fn monitor_work_area(monitor: HMONITOR) -> Option<RECT> {
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` is writable and cbSize is set as the API requires.
+    unsafe { GetMonitorInfoW(monitor, &mut info) }
+        .as_bool()
+        .then_some(info.rcWork)
+}
+
+/// The work area of the monitor at or nearest to a point: left, top, right,
+/// bottom in physical pixels.
+pub fn work_area_at([x, y]: [i32; 2]) -> Option<[i32; 4]> {
+    // SAFETY: by-value POINT; always gives a monitor.
+    let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+    monitor_work_area(monitor).map(|r| [r.left, r.top, r.right, r.bottom])
+}
+
+/// Is another app full screen on the monitor at this point: the app in
+/// front, or whatever is in the middle of that monitor?
+pub fn fullscreen_at([x, y]: [i32; 2]) -> bool {
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: by-value POINTs; `info` is writable with cbSize set; null
+    // window handles are allowed.
+    unsafe {
+        let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return false;
+        }
+        let m = info.rcMonitor;
+        let middle = POINT {
+            x: (m.left + m.right) / 2,
+            y: (m.top + m.bottom) / 2,
+        };
+        fills(GetForegroundWindow(), m) || fills(GetAncestor(WindowFromPoint(middle), GA_ROOT), m)
+    }
+}
+
+/// Does another app's window without a title bar fill `monitor`? A maximized
+/// window keeps its title bar style, so it does not count.
+fn fills(hwnd: HWND, monitor: RECT) -> bool {
+    /// The desktop, Start, Alt+Tab and Task View fill the screen too.
+    const SHELL: [&str; 6] = [
+        "Progman",
+        "WorkerW",
+        "Windows.UI.Core.CoreWindow",
+        "XamlExplorerHostIslandWindow",
+        "MultitaskingViewFrame",
+        "ForegroundStaging",
+    ];
+    let mut r = RECT::default();
+    let mut owner = 0;
+    let mut class = [0u16; 64];
+    // SAFETY: all out-pointers are locals; a stale or null handle only makes
+    // the calls fail.
+    unsafe {
+        if hwnd.is_invalid()
+            || !IsWindowVisible(hwnd).as_bool()
+            || GetWindowRect(hwnd, &mut r).is_err()
+        {
+            return false;
+        }
+        GetWindowThreadProcessId(hwnd, Some(&mut owner));
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        let n = GetClassNameW(hwnd, &mut class).max(0) as usize;
+        owner != std::process::id()
+            && style & WS_CAPTION.0 != WS_CAPTION.0
+            && r.left <= monitor.left
+            && r.top <= monitor.top
+            && r.right >= monitor.right
+            && r.bottom >= monitor.bottom
+            && !SHELL.contains(&String::from_utf16_lossy(&class[..n]).as_str())
+    }
+}
+
+/// The middle of a window, in physical pixels.
+pub fn window_middle(window: WindowHandle) -> Option<[i32; 2]> {
+    let mut r = RECT::default();
+    // SAFETY: `r` is writable; hwnd is our own window.
+    unsafe { GetWindowRect(window.hwnd(), &mut r) }.ok()?;
+    Some([(r.left + r.right) / 2, (r.top + r.bottom) / 2])
+}
+
+/// Show our window in front of every other one, or hide it, without giving it
+/// focus, which winit would.
+pub fn show_quietly(window: WindowHandle, shown: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_HIDEWINDOW, SWP_SHOWWINDOW};
+    let change = if shown {
+        SWP_SHOWWINDOW
+    } else {
+        SWP_HIDEWINDOW
+    };
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | change;
+    // SAFETY: our own window, no pointers. Failure is benign.
+    let _ = unsafe { SetWindowPos(window.hwnd(), Some(HWND_TOPMOST), 0, 0, 0, 0, flags) };
+}
+
+/// Move our window (no size, z-order or activation change), in pixels.
+pub fn move_window(window: WindowHandle, [x, y]: [i32; 2]) -> bool {
+    let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+    // SAFETY: our own window, no pointers.
+    unsafe { SetWindowPos(window.hwnd(), None, x, y, 0, 0, flags) }.is_ok()
+}
+
 /// Center `window` on the work area of the monitor under the mouse cursor.
 /// Works in physical pixels, so mixed-DPI setups are handled by Windows.
 pub fn center_on_cursor_monitor(window: WindowHandle) -> bool {
@@ -240,36 +350,18 @@ pub fn center_on_cursor_monitor(window: WindowHandle) -> bool {
     }
     // SAFETY: by-value POINT; with DEFAULTTONEAREST it always returns a monitor.
     let monitor = unsafe { MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST) };
-    let mut info = MONITORINFO {
-        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: `info` is writable and cbSize is set as the API requires.
-    if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+    let Some(work) = monitor_work_area(monitor) else {
         return false;
-    }
+    };
     let mut rect = RECT::default();
     // SAFETY: `rect` is writable; hwnd is our own window.
     if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() {
         return false;
     }
-    let work = info.rcWork;
     let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
     let x = work.left + ((work.right - work.left) - w).max(0) / 2;
     let y = work.top + ((work.bottom - work.top) - h).max(0) / 2;
-    // SAFETY: our own window; moves only (no size, z-order or activation change).
-    unsafe {
-        SetWindowPos(
-            hwnd,
-            None,
-            x,
-            y,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-        )
-    }
-    .is_ok()
+    move_window(window, [x, y])
 }
 
 /// Open a URL in the default browser, or a folder in Explorer, via the
@@ -942,6 +1034,13 @@ unsafe extern "system" fn popup_subclass_proc(
     if msg == WM_NCCALCSIZE && wparam.0 != 0 {
         // Returning 0 keeps the proposed rectangle (the whole window) as
         // the client area.
+        return LRESULT(0);
+    }
+    if msg == WM_GETMINMAXINFO {
+        // Windows keeps windows wide enough for a title bar; ours has none
+        // and shrinks to an icon (see `dock.rs`).
+        // SAFETY: for this message lparam points at a writable MINMAXINFO.
+        unsafe { (*(lparam.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: 1, y: 1 } };
         return LRESULT(0);
     }
     // SAFETY: forwards the message unchanged to the next window procedure.

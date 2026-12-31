@@ -591,6 +591,9 @@ pub struct PopupUi {
     /// The last input was a key rather than a click: what it changes
     /// appears at once, with no motion.
     keyboard_last: bool,
+    /// The logo is on its way to or from the icon (see `dock.rs`), which
+    /// draws it.
+    pub logo_away: bool,
 }
 
 impl PopupUi {
@@ -635,6 +638,7 @@ impl PopupUi {
             view_shown: None,
             screen_shown: None,
             keyboard_last: false,
+            logo_away: false,
         }
     }
 
@@ -1910,17 +1914,21 @@ impl PopupUi {
             .interact(
                 rect,
                 egui::Id::unique("copythat-header-drag"),
-                Sense::drag(),
+                // With `click` a drag waits until the pointer moves. Starting it on
+                // the press would swallow clicks on the buttons above (Linux).
+                Sense::click_and_drag(),
             )
             .on_hover_cursor(egui::CursorIcon::Move);
         if drag.drag_started() {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            theme::drag_window(ui.ctx());
         }
 
         // Logo (part of the drag area).
         let logo_rect =
             egui::Rect::from_center_size(pos2(rect.left() + 14.0, cy), vec2(28.0, 28.0));
-        if let Some(tex) = &logo {
+        if let Some(tex) = &logo
+            && !self.logo_away
+        {
             egui::Image::new(tex).paint_at(ui, logo_rect);
         }
 
@@ -2311,12 +2319,14 @@ impl PopupUi {
             .interact(
                 rect,
                 egui::Id::unique("copythat-footer-drag"),
-                Sense::drag(),
+                // With `click` a drag waits until the pointer moves. Starting it on
+                // the press would swallow clicks on the buttons above (Linux).
+                Sense::click_and_drag(),
             )
             .on_hover_cursor(egui::CursorIcon::Move)
             .on_hover_text(all);
         if drag.drag_started() {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            theme::drag_window(ui.ctx());
         }
         // Shortcuts as plain text, the key a shade stronger than its label,
         // like the shortcuts in a macOS menu: no boxed key caps.
@@ -3384,7 +3394,7 @@ impl PopupUi {
 
     /// The embedded CopyThat logo as a texture: the navy original in light
     /// mode, the outlined version in dark mode (reloaded when the mode changes).
-    fn logo(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    pub fn logo(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
         let dark = theme::is_dark();
         if self.logo.as_ref().map(|(d, _)| *d) != Some(dark)
             && let Ok(img) = crate::icon::decode(crate::icon::logo_png(dark))
@@ -3393,7 +3403,12 @@ impl PopupUi {
                 [img.width as usize, img.height as usize],
                 &img.pixels,
             );
-            let tex = ctx.load_texture("copythat-header-logo", color, Default::default());
+            let tex = {
+                // Drawn far below its own size: without mipmaps its rings alias.
+                let smooth = egui::TextureOptions::LINEAR
+                    .with_mipmap_mode(Some(egui::TextureFilter::Linear));
+                ctx.load_texture("copythat-header-logo", color, smooth)
+            };
             self.logo = Some((dark, tex));
         }
         self.logo.as_ref().map(|(_, t)| t.clone())
