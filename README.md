@@ -12,7 +12,7 @@ Search everything you copied, including the text inside screenshots, and paste i
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](Cargo.toml)
 
-[Download](#download) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [Privacy](#privacy) · [Build from source](#build-from-source)
+[Download](#download) · [Screenshots](#screenshots) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [Privacy](#privacy) · [Build from source](#build-from-source)
 
 </div>
 
@@ -27,6 +27,21 @@ Search everything you copied, including the text inside screenshots, and paste i
 | **Linux** x64 | [AppImage](https://github.com/BharathMuppaneni571/CopyThat/releases/latest/download/CopyThat-x86_64.AppImage) · [.deb / .rpm](https://github.com/BharathMuppaneni571/CopyThat/releases/latest) | Ubuntu, Debian, Fedora and most X11 desktops |
 
 All versions and release notes are on the [Releases page](https://github.com/BharathMuppaneni571/CopyThat/releases).
+
+## Screenshots
+
+<table>
+<tr>
+<td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/history-dark.webp"><img src="assets/screenshots/history-light.webp" alt="History list with a message, links, a command, a receipt picture and code, each with the app it came from" width="380"></picture><br><sub>Everything you copied, newest first</sub></td>
+<td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/search-dark.webp"><img src="assets/screenshots/search-light.webp" alt="Searching for total finds a code line and a receipt picture whose text was read offline" width="380"></picture><br><sub>Search finds text inside pictures too</sub></td>
+</tr>
+<tr>
+<td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/notes-dark.webp"><img src="assets/screenshots/notes-light.webp" alt="Notes list with a pinned trip checklist, reminders and labels" width="380"></picture><br><sub>Notes with colours, labels and reminders</sub></td>
+<td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/appearance-dark.webp"><img src="assets/screenshots/appearance-light.webp" alt="Appearance settings with the theme switch, colours, a preview and corner styles" width="380"></picture><br><sub>Light or dark, in your colours</sub></td>
+</tr>
+</table>
+
+Screenshots show CopyThat 0.0.14 with sample data. They follow your GitHub light or dark mode.
 
 ## Features
 
