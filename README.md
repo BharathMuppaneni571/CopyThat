@@ -72,7 +72,7 @@ See [features.md](features.md) for the full list and [CHANGELOG.md](CHANGELOG.md
 2. **Copy as usual.** CopyThat remembers it.
 3. **Press `Ctrl+Shift+V`**, type to search, and press **Enter** to copy (or paste) the entry.
 
-To start CopyThat when you sign in, turn on **Settings → General → Start with Windows** (it works on macOS and Linux too).
+To start CopyThat when you sign in, turn on **Settings → General → Start with Windows** (called **Start at login** on macOS and Linux).
 
 > **macOS:** auto-paste needs **System Settings → Privacy & Security → Accessibility** permission for CopyThat.
 
@@ -114,7 +114,7 @@ In the note editor (`Cmd` instead of `Ctrl` on macOS): `Ctrl+B` `I` `U` bold, it
 | macOS | `~/Library/Application Support/CopyThat` |
 | Linux | `~/.config/CopyThat` |
 
-To remove everything: quit from the tray, turn off *Start with Windows*, and delete the app and its data folder.
+To remove everything: quit from the tray, turn off *Start with Windows* (*Start at login* on macOS and Linux), and delete the app and its data folder.
 
 ## Build from source
 

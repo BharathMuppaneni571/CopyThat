@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Changed
+- On macOS and Linux the startup switch is now called Start at login. It
+  said Start with Windows there before. Windows keeps its name.
+- Release builds use the current versions of the GitHub build tools, so the
+  build no longer warns that Node.js 20 is going away.
+
 ## v0.0.14 — Keep on top shrinks to an icon
 
 Changed
