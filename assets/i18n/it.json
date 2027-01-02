@@ -373,5 +373,7 @@
   "Copied": "Copiato",
   "CopyThat always looks light.": "CopyThat è sempre chiaro.",
   "CopyThat always looks dark.": "CopyThat è sempre scuro.",
-  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Su Windows le finestre in vetro non compaiono negli screenshot né nella condivisione dello schermo. Quelle piene sì."
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Su Windows le finestre in vetro non compaiono negli screenshot né nella condivisione dello schermo. Quelle piene sì.",
+  "Start at login": "Avvia all’accesso",
+  "Start at login is unavailable.": "L’avvio all’accesso non è disponibile."
 }

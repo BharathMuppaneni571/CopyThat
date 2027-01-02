@@ -373,5 +373,7 @@
   "Copied": "કૉપિ થયું",
   "CopyThat always looks light.": "CopyThat હંમેશા આછું દેખાશે.",
   "CopyThat always looks dark.": "CopyThat હંમેશા ઘેરું દેખાશે.",
-  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows પર કાચની વિન્ડો સ્ક્રીનશૉટ કે સ્ક્રીન શેરિંગમાં દેખાતી નથી. ઘન વિન્ડો દેખાય છે."
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows પર કાચની વિન્ડો સ્ક્રીનશૉટ કે સ્ક્રીન શેરિંગમાં દેખાતી નથી. ઘન વિન્ડો દેખાય છે.",
+  "Start at login": "લૉગ ઇન થતાં શરૂ કરો",
+  "Start at login is unavailable.": "લૉગ ઇન થતાં શરૂ કરવું ઉપલબ્ધ નથી."
 }

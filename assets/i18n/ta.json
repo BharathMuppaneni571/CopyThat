@@ -373,5 +373,7 @@
   "Copied": "நகலெடுக்கப்பட்டது",
   "CopyThat always looks light.": "CopyThat எப்போதும் வெளிர் நிறத்தில் இருக்கும்.",
   "CopyThat always looks dark.": "CopyThat எப்போதும் அடர் நிறத்தில் இருக்கும்.",
-  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows-இல் கண்ணாடிச் சாளரங்கள் திரைப்பிடிப்பிலோ திரைப் பகிர்விலோ தெரியாது. திடச் சாளரங்கள் தெரியும்."
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows-இல் கண்ணாடிச் சாளரங்கள் திரைப்பிடிப்பிலோ திரைப் பகிர்விலோ தெரியாது. திடச் சாளரங்கள் தெரியும்.",
+  "Start at login": "உள்நுழையும்போது தொடங்கு",
+  "Start at login is unavailable.": "உள்நுழையும்போது தொடங்குதல் கிடைக்கவில்லை."
 }

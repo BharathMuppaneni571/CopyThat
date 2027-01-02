@@ -373,5 +373,7 @@
   "Copied": "কপি হয়েছে",
   "CopyThat always looks light.": "CopyThat সবসময় হালকা দেখাবে।",
   "CopyThat always looks dark.": "CopyThat সবসময় গাঢ় দেখাবে।",
-  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows-এ কাচের উইন্ডো স্ক্রিনশট বা স্ক্রিন শেয়ারে দেখা যায় না। নিরেট উইন্ডো দেখা যায়।"
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows-এ কাচের উইন্ডো স্ক্রিনশট বা স্ক্রিন শেয়ারে দেখা যায় না। নিরেট উইন্ডো দেখা যায়।",
+  "Start at login": "লগ ইন করলে চালু করুন",
+  "Start at login is unavailable.": "লগ ইন করলে চালু করা উপলব্ধ নয়।"
 }

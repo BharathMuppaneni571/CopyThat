@@ -3,6 +3,20 @@
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 
+/// The startup switch's name: Windows users know it as "Start with Windows";
+/// macOS and Linux have no such phrase, so they get a neutral one.
+#[cfg(target_os = "windows")]
+const START_AT_LOGIN: &str = "Start with Windows";
+#[cfg(not(target_os = "windows"))]
+const START_AT_LOGIN: &str = "Start at login";
+
+/// Shown when the startup setting can't be read.
+#[cfg(target_os = "windows")]
+const START_AT_LOGIN_UNAVAILABLE: &str =
+    "Start with Windows is unavailable (registry not readable).";
+#[cfg(not(target_os = "windows"))]
+const START_AT_LOGIN_UNAVAILABLE: &str = "Start at login is unavailable.";
+
 // ------------------------------------------------------------------ model
 // (Phase 0 data contract: every field is stored under "settings" in
 // history.json. Unknown or missing fields fall back to the defaults.)
@@ -947,17 +961,14 @@ impl SettingsPanel {
             Some(mut on) => {
                 if theme::toggle_row(
                     ui,
-                    t("Start with Windows"),
+                    t(START_AT_LOGIN),
                     Some(t("Start CopyThat when you sign in")),
                     &mut on,
                 ) {
                     out.push(SettingsAction::SetStartWithWindows(on));
                 }
             }
-            None => theme::muted(
-                ui,
-                t("Start with Windows is unavailable (registry not readable)."),
-            ),
+            None => theme::muted(ui, t(START_AT_LOGIN_UNAVAILABLE)),
         }
         ui.add_space(6.0);
         theme::hairline(ui);

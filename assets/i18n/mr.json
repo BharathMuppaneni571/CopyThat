@@ -373,5 +373,7 @@
   "Copied": "कॉपी झाले",
   "CopyThat always looks light.": "CopyThat नेहमी फिकट दिसेल.",
   "CopyThat always looks dark.": "CopyThat नेहमी गडद दिसेल.",
-  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows वर काचेच्या विंडो स्क्रीनशॉट किंवा स्क्रीन शेअरिंगमध्ये दिसत नाहीत. भरीव विंडो दिसतात."
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows वर काचेच्या विंडो स्क्रीनशॉट किंवा स्क्रीन शेअरिंगमध्ये दिसत नाहीत. भरीव विंडो दिसतात.",
+  "Start at login": "लॉग इन केल्यावर सुरू करा",
+  "Start at login is unavailable.": "लॉग इन केल्यावर सुरू करणे उपलब्ध नाही."
 }

@@ -597,6 +597,8 @@ pub const KEYS: &[&str] = &[
     "CopyThat always looks light.",
     "CopyThat always looks dark.",
     "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.",
+    "Start at login",
+    "Start at login is unavailable.",
 ];
 
 #[cfg(test)]

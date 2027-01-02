@@ -373,5 +373,7 @@
   "Copied": "已复制",
   "CopyThat always looks light.": "CopyThat 始终为浅色。",
   "CopyThat always looks dark.": "CopyThat 始终为深色。",
-  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "在 Windows 上，玻璃窗口不会出现在截图或屏幕共享中。不透明窗口会出现。"
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "在 Windows 上，玻璃窗口不会出现在截图或屏幕共享中。不透明窗口会出现。",
+  "Start at login": "登录时启动",
+  "Start at login is unavailable.": "登录时启动不可用。"
 }

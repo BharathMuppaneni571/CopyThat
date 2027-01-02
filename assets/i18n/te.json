@@ -373,5 +373,7 @@
   "Copied": "కాపీ అయింది",
   "CopyThat always looks light.": "CopyThat ఎల్లప్పుడూ లేత రంగులో ఉంటుంది.",
   "CopyThat always looks dark.": "CopyThat ఎల్లప్పుడూ ముదురు రంగులో ఉంటుంది.",
-  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows లో గాజు విండోలు స్క్రీన్‌షాట్‌లలో లేదా స్క్రీన్ షేరింగ్‌లో కనిపించవు. ఘన విండోలు కనిపిస్తాయి."
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows లో గాజు విండోలు స్క్రీన్‌షాట్‌లలో లేదా స్క్రీన్ షేరింగ్‌లో కనిపించవు. ఘన విండోలు కనిపిస్తాయి.",
+  "Start at login": "లాగిన్ అయినప్పుడు ప్రారంభించు",
+  "Start at login is unavailable.": "లాగిన్ అయినప్పుడు ప్రారంభించడం అందుబాటులో లేదు."
 }

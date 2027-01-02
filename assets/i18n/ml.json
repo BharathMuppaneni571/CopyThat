@@ -373,5 +373,7 @@
   "Copied": "പകർത്തി",
   "CopyThat always looks light.": "CopyThat എപ്പോഴും ഇളം നിറത്തിലായിരിക്കും.",
   "CopyThat always looks dark.": "CopyThat എപ്പോഴും ഇരുണ്ട നിറത്തിലായിരിക്കും.",
-  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows-ൽ ഗ്ലാസ് വിൻഡോകൾ സ്ക്രീൻഷോട്ടിലോ സ്ക്രീൻ ഷെയറിങ്ങിലോ കാണില്ല. ഖര വിൻഡോകൾ കാണും."
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Windows-ൽ ഗ്ലാസ് വിൻഡോകൾ സ്ക്രീൻഷോട്ടിലോ സ്ക്രീൻ ഷെയറിങ്ങിലോ കാണില്ല. ഖര വിൻഡോകൾ കാണും.",
+  "Start at login": "ലോഗിൻ ചെയ്യുമ്പോൾ ആരംഭിക്കുക",
+  "Start at login is unavailable.": "ലോഗിൻ ചെയ്യുമ്പോൾ ആരംഭിക്കൽ ലഭ്യമല്ല."
 }

@@ -373,5 +373,7 @@
   "Copied": "Kopiert",
   "CopyThat always looks light.": "CopyThat ist immer hell.",
   "CopyThat always looks dark.": "CopyThat ist immer dunkel.",
-  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Unter Windows erscheinen Glasfenster nicht in Screenshots oder bei der Bildschirmfreigabe. Deckende schon."
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "Unter Windows erscheinen Glasfenster nicht in Screenshots oder bei der Bildschirmfreigabe. Deckende schon.",
+  "Start at login": "Bei der Anmeldung starten",
+  "Start at login is unavailable.": "Start bei der Anmeldung ist nicht verfügbar."
 }

@@ -373,5 +373,7 @@
   "Copied": "Copiado",
   "CopyThat always looks light.": "CopyThat siempre se ve claro.",
   "CopyThat always looks dark.": "CopyThat siempre se ve oscuro.",
-  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "En Windows, las ventanas de cristal no aparecen en capturas ni al compartir pantalla. Las sólidas sí."
+  "On Windows, glass windows don't show in screenshots or screen sharing. Solid ones do.": "En Windows, las ventanas de cristal no aparecen en capturas ni al compartir pantalla. Las sólidas sí.",
+  "Start at login": "Iniciar al iniciar sesión",
+  "Start at login is unavailable.": "Iniciar al iniciar sesión no está disponible."
 }
